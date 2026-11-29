@@ -374,8 +374,9 @@ def etl_diabetes():
     def registrar_info_y_linaje(rutas: dict, parametros: dict) -> str:
         """Guarda la descripcion de los datos procesados y registra el linaje en MLflow.
 
-        El data.json describe las columnas de entrada del modelo: tipos y categorias
-        vistas en train. Lo usan el reentrenamiento y la API para validar lo que reciben.
+        El data.json describe las columnas de entrada del modelo: tipos, categorias,
+        rangos de las numericas y valores mas frecuentes vistos en train. Lo usan el
+        reentrenamiento, la API y el frontend para validar y armar lo que reciben.
 
         Args:
             rutas: rutas en S3 de train y test.
@@ -418,6 +419,13 @@ def etl_diabetes():
             "tipos": {c: str(t) for c, t in entradas.dtypes.items()},
             "categorias": {c: sorted(entradas[c].astype(str).unique().tolist())
                            for c in categoricas},
+            # Rangos y valor tipico de las numericas vistos en train: la API los usa para
+            # validar la entrada y el frontend para armar el formulario.
+            "rangos": {c: {"min": int(entradas[c].min()), "max": int(entradas[c].max()),
+                           "mediana": int(entradas[c].median())}
+                       for c in numericas},
+            "categoria_mas_frecuente": {c: str(entradas[c].astype(str).mode().iloc[0])
+                                        for c in categoricas},
             "filas_train": len(train),
             "filas_test": len(test),
             "tasa_reingreso_train": round(float(train[objetivo].mean()), 4),

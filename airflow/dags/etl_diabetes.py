@@ -18,6 +18,8 @@ markdown_text = """
 2. Limpia los datos y arma las variables nuevas con las reglas que no dependen del split,
    y deja el resultado en `s3://data/interim/diabetic_limpio.parquet`.
 3. Separa train y test agrupando por paciente y los guarda en `s3://data/processed`.
+   Antes de guardar verifica filas, columnas, objetivo y que ningun paciente quede en los
+   dos conjuntos: si algo no cuadra, la tarea falla y el DAG se corta.
 4. Guarda la descripcion de los datos en `s3://data/data_info/data.json` y registra
    el linaje del dataset en MLflow.
 """
@@ -74,6 +76,9 @@ def etl_diabetes():
         # falta despues para que un mismo paciente no quede en train y en test.
         datos = fetch_ucirepo(id=296).data.original
         print(f"Dataset descargado: {datos.shape[0]} filas x {datos.shape[1]} columnas")
+        assert len(datos) > 0, "La descarga de UCI vino vacia"
+        faltantes = {"encounter_id", "patient_nbr", "readmitted"} - set(datos.columns)
+        assert not faltantes, f"Faltan columnas en los datos originales: {sorted(faltantes)}"
 
         # Se serializa en memoria y no en el disco del worker: la tarea
         # siguiente puede correr en otro worker y no veria ese archivo.
@@ -245,6 +250,9 @@ def etl_diabetes():
         datos["number_inpatient_disc"] = datos["number_inpatient"].apply(discretizar_conteo)
 
         print(f"Datos limpios: {datos.shape[0]} filas x {datos.shape[1]} columnas")
+        assert len(datos) > 0, "No quedaron filas despues de la limpieza"
+        assert datos["encounter_id"].is_unique, "Hay encuentros repetidos"
+        assert datos["readmitted_temprano"].isin([0, 1]).all(), "El objetivo no es 0/1"
         print(f"Tasa de reingreso temprano: {datos['readmitted_temprano'].mean() * 100:.2f} %")
         print(f"Nulos restantes fuera de race: {int(datos.drop(columns=['race']).isnull().sum().sum())}")
 
@@ -311,9 +319,6 @@ def etl_diabetes():
         train = datos.iloc[idx_train].copy()
         test = datos.iloc[idx_test].copy()
 
-        pacientes_en_ambos = set(train["patient_nbr"]) & set(test["patient_nbr"])
-        assert len(pacientes_en_ambos) == 0, "Hay pacientes en train y en test"
-
         # Las 18 variables de la seccion 6.3 y patient_nbr como ultima columna de entrada:
         # el modelo la usa solo para agrupar por paciente en el target encoding.
         variables = [
@@ -324,8 +329,25 @@ def etl_diabetes():
             "familia_biguanidas", "A1Cresult",
         ]
         columnas = variables + ["patient_nbr", "readmitted_temprano"]
+        faltantes = set(columnas) - set(datos.columns)
+        assert not faltantes, f"Faltan columnas en los datos limpios: {sorted(faltantes)}"
         train = train[columnas].reset_index(drop=True)
         test = test[columnas].reset_index(drop=True)
+
+        # Controles antes de guardar (clase 5): si algo no cuadra, la tarea falla
+        # y los datos procesados de la corrida anterior quedan sin tocar.
+        assert len(train) + len(test) == len(datos), "Train y test no suman el total de filas"
+        assert len(train) > 0 and len(test) > 0, "Train o test quedaron vacios"
+        pacientes_en_ambos = set(train["patient_nbr"]) & set(test["patient_nbr"])
+        assert len(pacientes_en_ambos) == 0, f"{len(pacientes_en_ambos)} pacientes quedaron en train y en test"
+        # El split agrupado no da la proporcion exacta: se admite un margen de 2 puntos.
+        proporcion_test = len(test) / len(datos)
+        assert abs(proporcion_test - parametros["test_size"]) < 0.02, (
+            f"Test tiene el {proporcion_test:.1%} de las filas y se pidio {parametros['test_size']:.0%}")
+        for nombre, tabla in [("train", train), ("test", test)]:
+            assert list(tabla.columns) == columnas, f"{nombre}: columnas distintas de las esperadas"
+            assert tabla["readmitted_temprano"].notna().all(), f"{nombre}: hay objetivos nulos"
+            assert tabla["readmitted_temprano"].nunique() == 2, f"{nombre}: falta una de las dos clases"
 
         print(f"Train: {len(train)} filas ({len(train) / len(datos) * 100:.1f} %), "
               f"{train['patient_nbr'].nunique()} pacientes")

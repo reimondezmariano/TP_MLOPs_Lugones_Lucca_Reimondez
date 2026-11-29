@@ -103,15 +103,20 @@ with st.form("paciente"):
         with columnas_formulario[i % 3]:
             etiqueta = ETIQUETAS.get(variable, variable)
             if variable in info["columnas_numericas"]:
-                rango = info["rangos"][variable]
-                paciente[variable] = st.number_input(
-                    etiqueta, min_value=rango["min"], max_value=rango["max"],
-                    value=rango["mediana"], step=1)
+                # Un data.json de una corrida anterior del ETL puede no traer los rangos:
+                # en ese caso el campo queda sin limites y la API es la que valida.
+                rango = info.get("rangos", {}).get(variable)
+                if rango:
+                    paciente[variable] = st.number_input(
+                        etiqueta, min_value=rango["min"], max_value=rango["max"],
+                        value=rango["mediana"], step=1)
+                else:
+                    paciente[variable] = st.number_input(etiqueta, min_value=0, value=1, step=1)
             else:
                 opciones = info["categorias"][variable]
-                por_defecto = info["categoria_mas_frecuente"][variable]
-                paciente[variable] = st.selectbox(
-                    etiqueta, opciones, index=opciones.index(por_defecto))
+                por_defecto = info.get("categoria_mas_frecuente", {}).get(variable)
+                indice = opciones.index(por_defecto) if por_defecto in opciones else 0
+                paciente[variable] = st.selectbox(etiqueta, opciones, index=indice)
     enviado = st.form_submit_button("Predecir")
 
 if enviado:

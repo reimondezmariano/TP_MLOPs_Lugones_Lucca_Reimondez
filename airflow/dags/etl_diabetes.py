@@ -13,7 +13,8 @@ markdown_text = """
 ### ETL del dataset de reingreso hospitalario en pacientes diabeticos
 
 1. Descarga el dataset [Diabetes 130-US Hospitals for Years 1999-2008](https://archive.ics.uci.edu/dataset/296/diabetes+130-us+hospitals+for+years+1999-2008)
-   de UCI y lo guarda sin cambios en `s3://data/raw/diabetic_data.csv`.
+   de UCI y lo guarda sin cambios en `s3://data/raw/<fecha y hora de la corrida>/diabetic_data.csv`,
+   para no pisar los datos originales de corridas anteriores.
 2. Limpia los datos y arma las variables nuevas con las reglas que no dependen del split,
    y deja el resultado en `s3://data/interim/diabetic_limpio.parquet`.
 3. Separa train y test agrupando por paciente y los guarda en `s3://data/processed`.
@@ -52,16 +53,22 @@ def etl_diabetes():
     def obtener_datos_originales() -> str:
         """Descarga el dataset desde UCI y lo guarda sin cambios en S3.
 
+        Cada corrida guarda el CSV en una carpeta con su fecha y hora (UTC), asi
+        quedan los datos originales de todas las corridas y se puede rastrear de
+        cuales salio cada entrenamiento.
+
         Returns:
             Ruta en S3 del CSV original, que recibe la tarea siguiente por XCom.
         """
+        import datetime
         import io
 
         import boto3
         from ucimlrepo import fetch_ucirepo
 
         bucket = "data"
-        key = "raw/diabetic_data.csv"
+        marca = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        key = f"raw/{marca}/diabetic_data.csv"
 
         # data.original conserva encounter_id y patient_nbr. patient_nbr hace
         # falta despues para que un mismo paciente no quede en train y en test.
@@ -86,9 +93,9 @@ def etl_diabetes():
     def limpiar_y_crear_variables(ruta_raw: str) -> str:
         """Limpia el dataset y arma las variables nuevas (Parte 1 de la notebook).
 
-        Solo aplica reglas fijas, que no dependen de la particion: la moda de
-        race y el recorte en el percentil 99 se calculan con train en la tarea
-        del split.
+        Solo aplica reglas fijas, que no dependen de la particion. El recorte en
+        el percentil 99 no se hace aca: lo hace el preprocesador del modelo,
+        ajustado solo con train.
 
         Args:
             ruta_raw: ruta en S3 del CSV original.

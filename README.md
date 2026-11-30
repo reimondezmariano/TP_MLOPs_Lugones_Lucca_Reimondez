@@ -211,16 +211,15 @@ Airflow crea estos entornos con `uv`. El `docker-compose.yaml` define `UV_CACHE_
 ## Estructura del repositorio
 
 ```
-airflow/dags/               DAGs: etl_diabetes, retrain_model
+airflow/dags/               DAGs: check_virtualenv y etl_diabetes
 airflow/secrets/            variables.yaml y connections.yaml
-batch/                      predicción por lotes con Metaflow y consulta en Valkey
-experiments/                búsqueda de hiperparámetros
+configs/                    configuración de los datos, las variables y el modelo
 dockerfiles/                imágenes de Airflow, MLflow, Postgres y FastAPI
-dockerfiles/fastapi/files/  copia de respaldo del modelo y de data.json
+docs/                       avance, contrato de la API y guía del experimento de hiperparámetros
+experiments/                búsqueda de hiperparámetros
 frontend/                   app de Streamlit
+src/readmission/            paquete con el preprocesador, la regla basal y la configuración
 tests/                      pruebas
-docs/                       avance y diagramas
-data/                       copia de respaldo de diabetic_data.csv
 ```
 
 ## Sistemas en los que se probó

@@ -97,10 +97,13 @@ flowchart LR
 
    Las credenciales están en el archivo `.env`.
 
-6. Opcional: crear el entorno local para correr los scripts por fuera de Docker.
+6. Opcional: crear el entorno local para correr los scripts y las pruebas por fuera de Docker (Python 3.13, con las versiones de la
+   cátedra):
 
    ```bash
-   uv sync
+   uv venv --python 3.13 .venv
+   source .venv/bin/activate
+   uv pip install -r requirements-experimentos.txt
    ```
 
 Para detener los servicios:

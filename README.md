@@ -126,6 +126,50 @@ El DAG `check_virtualenv` comprueba que todo esté bien configurado antes de cor
 2. Ejecutarlo con el botón **Trigger**.
 3. Si las tres tareas terminan en verde, el entorno está listo.
 
+## Entrenar y servir el modelo
+
+Con el stack levantado y `check_virtualenv` en verde, el recorrido completo es este.
+
+### 1. Preparar los datos
+
+En Airflow, activar `etl_diabetes` y ejecutarlo con **Trigger**. Descarga el dataset de UCI, lo limpia, separa train y test sin pacientes
+compartidos (71.583 y 30.180 encuentros) y los deja en `s3://data/processed/`, junto con `data.json` y el linaje del dataset en MLflow.
+Tarda unos 20 minutos, casi todo en la descarga.
+
+### 2. Entrenar el modelo
+
+La búsqueda de hiperparámetros del Random Forest se corre con un script, desde el entorno local del paso 6 y con el stack levantado:
+
+```bash
+export AWS_ACCESS_KEY_ID=minio AWS_SECRET_ACCESS_KEY=minio123 MLFLOW_S3_ENDPOINT_URL=http://localhost:9000
+export MLFLOW_TRACKING_URI=http://localhost:5001
+
+python experiments/hyperparam_search.py --train s3://data/processed/train.parquet                 # unos 4 minutos
+python experiments/hyperparam_search.py --train s3://data/processed/train.parquet --intentos 10 --submuestreo 0.5   # corrida corta
+```
+
+Hace 30 intentos con Optuna y validación cruzada de 5 folds agrupados por paciente, registra cada intento en MLflow y deja el mejor
+modelo en el registro como `reingreso_diabetes_rf_prod`, con el umbral de decisión como etiqueta (`umbral`). Con los datos del TP da
+un ROC-AUC de 0,6806 en validación cruzada y de 0,6774 en el test, contra 0,603 de la regla basal.
+
+El modelo nuevo siempre queda registrado, pero solo recibe el alias `champion` (el que sirve la API) si no había champion o si supera
+al vigente en el test. Con `--submuestreo` nunca lo recibe, porque se entrena con menos datos; para forzarlo está `--promover`. Todas las
+opciones están en [docs/experimento_hiperparametros.md](docs/experimento_hiperparametros.md).
+
+### 3. Consultar el modelo
+
+La API toma el `champion` y lo cambia sola, en menos de un minuto, cuando otro modelo pasa a tener el alias. En
+http://localhost:8800/docs se prueba el endpoint `POST /predict` (el contrato está en [docs/contrato_api.md](docs/contrato_api.md)) y el
+frontend está en http://localhost:8501. El frontend arranca en modo simulado (responde con la regla basal sin llamar a la API); para
+que consulte la API, poner `MODO_SIMULADO=0` en el `.env` y recrear el servicio con `docker compose --profile all up -d streamlit`.
+
+### Pruebas
+
+```bash
+python -m pytest tests/ -v                   # paquete readmission y búsqueda de hiperparámetros (con el entorno del paso 6)
+python tests/verificar_datos_procesados.py   # los datos que dejó el ETL coinciden con data.json
+```
+
 ## Configuración
 
 ### Variables y conexiones de Airflow

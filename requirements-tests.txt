@@ -1,0 +1,6 @@
+# Dependencias para correr tests/ (paquete readmission y API) sin Docker:
+#   pip install -r requirements-tests.txt
+#   python -m pytest tests/ -v
+-r dockerfiles/fastapi/requirements.txt
+pytest>=8
+httpx>=0.27

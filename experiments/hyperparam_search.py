@@ -260,8 +260,9 @@ def curva_calibracion(y: np.ndarray, probas: np.ndarray, ruta: Path) -> None:
     plt.close(fig)
 
 
-def promover_a_prod(cliente: MlflowClient, nombre_prod: str, modelo_uri: str, run_id: str, tags: dict) -> str:
-    """Registra una versión en el modelo `_prod` y le pone el alias `champion`, como hace la cátedra.
+def promover_a_prod(cliente: MlflowClient, nombre_prod: str, modelo_uri: str, run_id: str, tags: dict,
+                    con_alias: bool = True) -> str:
+    """Registra una versión en el modelo `_prod` y, si `con_alias`, le pone el alias `champion`, como hace la cátedra.
 
     Args:
         cliente: cliente de MLflow.
@@ -269,6 +270,7 @@ def promover_a_prod(cliente: MlflowClient, nombre_prod: str, modelo_uri: str, ru
         modelo_uri: dirección `models:/m-...` del modelo ya registrado como `_dev`.
         run_id: run que produjo el modelo.
         tags: etiquetas de la versión (hiperparámetros y métricas), como texto.
+        con_alias: si es False la versión queda registrada pero el champion vigente no cambia.
 
     Returns:
         Número de la versión creada.
@@ -278,8 +280,60 @@ def promover_a_prod(cliente: MlflowClient, nombre_prod: str, modelo_uri: str, ru
     except MlflowException:
         pass  # ya existía: solo se agrega una versión nueva
     version = cliente.create_model_version(name=nombre_prod, source=modelo_uri, run_id=run_id, tags=tags)
-    cliente.set_registered_model_alias(nombre_prod, "champion", version.version)
+    if con_alias:
+        cliente.set_registered_model_alias(nombre_prod, "champion", version.version)
     return version.version
+
+
+def tags_del_champion(cliente: MlflowClient, nombre_prod: str) -> dict | None:
+    """Devuelve las etiquetas de la versión que hoy tiene el alias `champion`, o None si no hay champion.
+
+    Args:
+        cliente: cliente de MLflow.
+        nombre_prod: nombre del modelo productivo en el registro.
+
+    Returns:
+        Etiquetas del champion vigente (texto), o None si el modelo o el alias no existen.
+    """
+    try:
+        return dict(cliente.get_model_version_by_alias(nombre_prod, "champion").tags)
+    except MlflowException:
+        return None
+
+
+def decidir_promocion(tags_champion: dict | None, test_auc: float | None, submuestreo: float,
+                      forzar: bool) -> tuple[bool, str]:
+    """Decide si el modelo nuevo reemplaza al champion vigente.
+
+    Reglas, en orden: con `forzar` siempre se promueve; si no hay champion se promueve; con submuestreo el modelo
+    se entrenó con menos datos y no es comparable, así que no se promueve; si falta el ROC-AUC en el test (del nuevo
+    o del vigente) no se puede comparar y no se promueve; y si se puede comparar, solo gana el que supera
+    estrictamente al vigente (en un empate se queda el champion).
+
+    Args:
+        tags_champion: etiquetas del champion vigente, o None si no hay.
+        test_auc: ROC-AUC del modelo nuevo en el test, o None si no se pudo medir.
+        submuestreo: fracción de pacientes con que se entrenó (1 es todo el train).
+        forzar: True si se pidió `--promover`.
+
+    Returns:
+        Tupla (promover, motivo), donde el motivo es una frase para el log y para la etiqueta de la versión.
+    """
+    if forzar:
+        return True, "promoción forzada con --promover"
+    if tags_champion is None:
+        return True, "no había champion"
+    if submuestreo < 1:
+        return False, "entrenado con submuestreo: no es comparable con el champion (usar --promover para forzar)"
+    vigente = tags_champion.get("test_roc_auc")
+    if test_auc is None or vigente is None:
+        return False, "falta el ROC-AUC en el test del nuevo o del champion: no se puede comparar"
+    # La etiqueta del champion se guardó redondeada a 4 decimales: se redondea también el nuevo para comparar lo mismo
+    # (sin esto, 0,67631 contra 0,6763 se tomaría como una mejora que en realidad es un empate).
+    nuevo, actual = round(test_auc, 4), round(float(vigente), 4)
+    if nuevo > actual:
+        return True, f"ROC-AUC en el test {nuevo:.4f} supera al champion ({actual:.4f})"
+    return False, f"ROC-AUC en el test {nuevo:.4f} no supera al champion ({actual:.4f})"
 
 
 def main(argv=None) -> None:

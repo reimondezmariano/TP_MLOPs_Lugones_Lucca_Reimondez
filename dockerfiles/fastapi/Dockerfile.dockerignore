@@ -1,0 +1,6 @@
+# La imagen se construye desde la raíz del repo: solo se envía lo que copia el Dockerfile.
+*
+!src/
+!configs/
+!dockerfiles/fastapi/
+**/__pycache__

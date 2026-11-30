@@ -1,0 +1,6 @@
+[FORMAT]
+# El repo ya escribe líneas de hasta 120 columnas (así se consiguió que sean legibles sin cortar las frases).
+max-line-length=120
+
+# Para que pylint encuentre el paquete readmission y los scripts de experiments/ cuando se lo corre desde la raíz del repo.
+init-hook='import sys; sys.path[:0] = ["src", "experiments"]'

@@ -12,8 +12,10 @@ Qué hace:
     3. Prueba combinaciones con Optuna (TPE). Cada intento es un run anidado en MLflow con sus parámetros,
        el ROC-AUC medio de los folds y el desvío.
     4. Con la mejor combinación reentrena sobre todo el train y registra el modelo como `<nombre>_dev`.
-    5. Mide el modelo en el test (solo se informa; no participa en la elección) y lo promueve a `<nombre>_prod`
-       con el alias `champion`, el umbral de decisión como tag y la curva de calibración como artefacto.
+    5. Mide el modelo en el test (solo se informa; no participa en la elección) y lo registra en `<nombre>_prod`
+       con el umbral de decisión como tag y la curva de calibración como artefacto. Le pone el alias `champion`
+       solo si no había champion o si lo supera en el ROC-AUC del test (nunca con --submuestreo, salvo --promover);
+       si no, la versión queda registrada y el champion vigente no cambia.
 
 Configuración por defecto: espacio de búsqueda de M5 de la notebook, 300 árboles, todo el train y 5 folds agrupados por
 paciente. Las evaluaciones con Optuna (TPE, semilla 42) son 30 y no las 60 del TP, para acortar el tiempo: el ROC-AUC queda
@@ -356,6 +358,9 @@ def main(argv=None) -> None:
                     help=f"evaluaciones de la búsqueda con Optuna (por defecto {N_INTENTOS}, como el TP con menos intentos)")
     ap.add_argument("--submuestreo", type=float, default=1.0,
                     help="fracción de los pacientes del train que se usa, mayor que 0 y hasta 1 (por defecto 1: todo el train)")
+    ap.add_argument("--promover", action="store_true",
+                    help="deja el modelo nuevo como champion aunque no supere al vigente; sin esta opción solo "
+                         "reemplaza al champion si lo supera en el test (y nunca con --submuestreo)")
     args = ap.parse_args(argv)
     if args.intentos < 1:
         ap.error("--intentos tiene que ser al menos 1")
@@ -460,12 +465,19 @@ def main(argv=None) -> None:
                                         serialization_format="cloudpickle",
                                         registered_model_name=f"{args.nombre_modelo}_dev")
 
+        cliente, nombre_prod = MlflowClient(), f"{args.nombre_modelo}_prod"
+        promover, motivo = decidir_promocion(tags_del_champion(cliente, nombre_prod), metricas_test.get("test_roc_auc"),
+                                             args.submuestreo, args.promover)
         tags = {k: str(v) for k, v in {**modelo[-1].get_params(), "model": "RandomForestClassifier",
-                                       "umbral": umbral, "best_train_auc": round(estudio.best_value, 4),
+                                       "umbral": round(umbral, 4), "best_train_auc": round(estudio.best_value, 4),
+                                       "submuestreo": args.submuestreo, "promovido": promover,
+                                       "motivo_promocion": motivo,
                                        **{k: round(v, 4) for k, v in metricas_test.items()}}.items()}
-        version = promover_a_prod(MlflowClient(), f"{args.nombre_modelo}_prod", info.model_uri, info.run_id, tags)
-        log.info("modelo %s_prod v%s con alias champion | AUC fuera de fold %.4f | run %s", args.nombre_modelo,
-                 version, estudio.best_value, padre.info.run_id)
+        version = promover_a_prod(cliente, nombre_prod, info.model_uri, info.run_id, tags, con_alias=promover)
+        mlflow.set_tags({"promovido": str(promover), "motivo_promocion": motivo})
+        log.info("modelo %s v%s %s | %s | AUC fuera de fold %.4f | run %s", nombre_prod, version,
+                 "con alias champion" if promover else "registrado SIN cambiar el champion", motivo,
+                 estudio.best_value, padre.info.run_id)
 
 
 if __name__ == "__main__":

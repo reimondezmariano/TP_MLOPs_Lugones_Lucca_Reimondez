@@ -52,9 +52,6 @@ import time
 import warnings
 from pathlib import Path
 
-import matplotlib
-
-matplotlib.use("Agg")  # sin ventana: tiene que correr dentro de un contenedor
 import awswrangler as wr
 import matplotlib.pyplot as plt
 import mlflow
@@ -70,17 +67,18 @@ from sklearn.metrics import f1_score, precision_score, recall_score, roc_auc_sco
 from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.pipeline import Pipeline
 
+plt.switch_backend("Agg")  # sin ventana: tiene que correr dentro de un contenedor
 
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ / "src"))
 
 # El paquete del repo del grupo es `readmission`; `readmision` es el nombre de la versión previa del paquete.
 try:
-    from readmission import config  # noqa: E402
-    from readmission.preprocess import columnas_entrada, construir_preprocesador  # noqa: E402
+    from readmission import config  # noqa: E402  # pylint: disable=wrong-import-position
+    from readmission.preprocess import columnas_entrada, construir_preprocesador  # noqa: E402  # pylint: disable=wrong-import-position
 except ImportError:
-    from readmision import config  # noqa: E402
-    from readmision.preprocess import columnas_entrada, construir_preprocesador  # noqa: E402
+    from readmision import config  # noqa: E402  # pylint: disable=wrong-import-position
+    from readmision.preprocess import columnas_entrada, construir_preprocesador  # noqa: E402  # pylint: disable=wrong-import-position
 
 log = logging.getLogger("hyperparam_search")
 
@@ -187,7 +185,8 @@ def submuestrear_pacientes(train: pd.DataFrame, fraccion: float, semilla: int) -
     if fraccion >= 1:
         return train
     pacientes = train["patient_nbr"].unique()
-    azar = np.random.RandomState(semilla)
+    # RandomState (y no default_rng) para repetir exactamente el mismo sorteo de pacientes de siempre.
+    azar = np.random.RandomState(semilla)  # pylint: disable=no-member
     elegidos = azar.choice(pacientes, size=max(1, int(round(len(pacientes) * fraccion))), replace=False)
     return train[train["patient_nbr"].isin(elegidos)].reset_index(drop=True)
 
@@ -206,16 +205,16 @@ def preparar_folds(train: pd.DataFrame, objetivo: str, feat: dict, semilla: int,
         n_folds: cantidad de folds.
 
     Returns:
-        Lista con un diccionario por fold: `Ztr`, `Zva`, `ytr`, `yva` e `idx_va` (posiciones de validación).
+        Lista con un diccionario por fold: `z_tr`, `z_va`, `ytr`, `yva` e `idx_va` (posiciones de validación).
     """
-    X, y = train[columnas_entrada(feat)], train[objetivo].to_numpy()
+    entradas, y = train[columnas_entrada(feat)], train[objetivo].to_numpy()
     cv = StratifiedGroupKFold(n_splits=n_folds, shuffle=True, random_state=semilla)
     folds = []
-    for k, (idx_tr, idx_va) in enumerate(cv.split(X, y, groups=train["patient_nbr"])):
+    for k, (idx_tr, idx_va) in enumerate(cv.split(entradas, y, groups=train["patient_nbr"])):
         prep = construir_preprocesador(feat, semilla)
-        Ztr = prep.fit_transform(X.iloc[idx_tr], y[idx_tr])
-        Zva = prep.transform(X.iloc[idx_va])
-        folds.append({"Ztr": Ztr, "Zva": Zva, "ytr": y[idx_tr], "yva": y[idx_va], "idx_va": idx_va})
+        z_tr = prep.fit_transform(entradas.iloc[idx_tr], y[idx_tr])
+        z_va = prep.transform(entradas.iloc[idx_va])
+        folds.append({"z_tr": z_tr, "z_va": z_va, "ytr": y[idx_tr], "yva": y[idx_va], "idx_va": idx_va})
         log.info("fold %d/%d listo (%d train, %d validación)", k + 1, n_folds, len(idx_tr), len(idx_va))
     return folds
 
@@ -236,8 +235,8 @@ def evaluar(params: dict, folds: list, n_arboles: int, semilla: int) -> tuple[np
     oof, aucs = np.zeros(n), []
     for f in folds:
         modelo = RandomForestClassifier(n_estimators=n_arboles, n_jobs=-1, random_state=semilla, **params)
-        modelo.fit(f["Ztr"], f["ytr"])
-        pv = modelo.predict_proba(f["Zva"])[:, 1]
+        modelo.fit(f["z_tr"], f["ytr"])
+        pv = modelo.predict_proba(f["z_va"])[:, 1]
         oof[f["idx_va"]] = pv
         aucs.append(roc_auc_score(f["yva"], pv))
     return np.array(aucs), oof
@@ -264,7 +263,7 @@ def curva_calibracion(y: np.ndarray, probas: np.ndarray, ruta: Path) -> None:
     plt.close(fig)
 
 
-def promover_a_prod(cliente: MlflowClient, nombre_prod: str, modelo_uri: str, run_id: str, tags: dict,
+def promover_a_prod(cliente: MlflowClient, nombre_prod: str, modelo_uri: str, run_id: str, tags: dict,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                     con_alias: bool = True) -> str:
     """Registra una versión en el modelo `_prod` y, si `con_alias`, le pone el alias `champion`, como hace la cátedra.
 
@@ -458,7 +457,7 @@ def registrar_metricas_cv(estudio: optuna.Study, mejor: dict, y: np.ndarray, umb
         mlflow.log_artifact(str(png))
 
 
-def reentrenar(feat: dict, semilla: int, entradas: pd.DataFrame, y: np.ndarray, n_arboles: int,
+def reentrenar(feat: dict, semilla: int, entradas: pd.DataFrame, y: np.ndarray, n_arboles: int,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                params: dict) -> Pipeline:
     """Reentrena con todo el train la mejor combinación y devuelve el pipeline completo.
 
@@ -523,7 +522,7 @@ def resultado_del_registro(promover: bool) -> str:
     return "con alias champion" if promover else "registrado SIN cambiar el champion"
 
 
-def registrar_modelo(modelo: Pipeline, entradas: pd.DataFrame, estudio: optuna.Study, args: argparse.Namespace,
+def registrar_modelo(modelo: Pipeline, entradas: pd.DataFrame, estudio: optuna.Study, args: argparse.Namespace,  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
                      umbral: float, metricas_test: dict | None) -> str:
     """Registra el modelo como `<nombre>_dev` y `<nombre>_prod`, y decide si queda como champion.
 
@@ -559,7 +558,7 @@ def registrar_modelo(modelo: Pipeline, entradas: pd.DataFrame, estudio: optuna.S
     return f"modelo {nombre_prod} v{version} {resultado_del_registro(promover)} | {motivo}"
 
 
-def main(argv=None) -> None:
+def main(argv=None) -> None:  # pylint: disable=too-many-locals
     """Busca los hiperparámetros del Random Forest con Optuna, registra cada intento y deja el mejor modelo registrado.
 
     Args:

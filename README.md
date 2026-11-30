@@ -18,7 +18,7 @@ El modelo viene del trabajo de Aprendizaje de Máquina I: un Random Forest sobre
 
 ```mermaid
 flowchart LR
-    CSV[diabetic_data.csv] --> ETL
+    UCI[Dataset de UCI] --> ETL
 
     subgraph Airflow
         ETL[DAG etl_diabetes]
@@ -42,12 +42,14 @@ flowchart LR
     EXP --> REG
     REG --> API[API REST<br/>FastAPI]
     INFO --> API
+    FRONT[Frontend<br/>Streamlit] --> API
 ```
 
-1. **Airflow** orquesta el procesamiento. El DAG `etl_diabetes` carga el CSV original, lo limpia, arma las variables finales, separa train y test agrupando por paciente y guarda todo en MinIO.
+1. **Airflow** orquesta el procesamiento. El DAG `etl_diabetes` descarga el dataset de UCI, lo limpia, arma las variables finales, separa train y test agrupando por paciente y guarda todo en MinIO.
 2. **MinIO** funciona como almacenamiento de objetos compatible con S3. Guarda los datos crudos, los procesados y `data.json`, que describe las columnas, sus tipos y las categorías válidas.
 3. **MLflow** registra el experimento de búsqueda de hiperparámetros y guarda el mejor pipeline en el registro de modelos con el alias `champion`.
 4. **FastAPI** sirve el modelo `champion` y valida cada pedido según `data.json`, así el entrenamiento y el servicio usan exactamente las mismas columnas.
+5. **Streamlit** es el frontend: un formulario con las 18 variables que consulta la API.
 
 ## Requisitos
 
@@ -94,6 +96,7 @@ flowchart LR
    | MLflow | http://localhost:5001 | | |
    | MinIO | http://localhost:9001 | `minio` | `minio123` |
    | API | http://localhost:8800/docs | | |
+   | Streamlit | http://localhost:8501 | | |
 
    Las credenciales están en el archivo `.env`.
 

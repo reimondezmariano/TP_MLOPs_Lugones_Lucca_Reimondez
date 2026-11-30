@@ -18,7 +18,7 @@ El modelo viene del trabajo de Aprendizaje de Máquina I: un Random Forest sobre
 
 ```mermaid
 flowchart LR
-    UCI[Dataset de UCI] --> ETL
+    CSV[diabetic_data.csv] --> ETL
 
     subgraph Airflow
         ETL[DAG etl_diabetes]
@@ -42,14 +42,12 @@ flowchart LR
     EXP --> REG
     REG --> API[API REST<br/>FastAPI]
     INFO --> API
-    FRONT[Frontend<br/>Streamlit] --> API
 ```
 
-1. **Airflow** orquesta el procesamiento. El DAG `etl_diabetes` descarga el dataset de UCI, lo limpia, arma las variables finales, separa train y test agrupando por paciente y guarda todo en MinIO.
+1. **Airflow** orquesta el procesamiento. El DAG `etl_diabetes` carga el CSV original, lo limpia, arma las variables finales, separa train y test agrupando por paciente y guarda todo en MinIO.
 2. **MinIO** funciona como almacenamiento de objetos compatible con S3. Guarda los datos crudos, los procesados y `data.json`, que describe las columnas, sus tipos y las categorías válidas.
 3. **MLflow** registra el experimento de búsqueda de hiperparámetros y guarda el mejor pipeline en el registro de modelos con el alias `champion`.
 4. **FastAPI** sirve el modelo `champion` y valida cada pedido según `data.json`, así el entrenamiento y el servicio usan exactamente las mismas columnas.
-5. **Streamlit** es el frontend: un formulario con las 18 variables que consulta la API.
 
 ## Requisitos
 
@@ -96,17 +94,13 @@ flowchart LR
    | MLflow | http://localhost:5001 | | |
    | MinIO | http://localhost:9001 | `minio` | `minio123` |
    | API | http://localhost:8800/docs | | |
-   | Streamlit | http://localhost:8501 | | |
 
    Las credenciales están en el archivo `.env`.
 
-6. Opcional: crear el entorno local para correr los scripts y las pruebas por fuera de Docker (Python 3.13, con las versiones de la
-   cátedra):
+6. Opcional: crear el entorno local para correr los scripts por fuera de Docker.
 
    ```bash
-   uv venv --python 3.13 .venv
-   source .venv/bin/activate
-   uv pip install -r requirements-experimentos.txt
+   uv sync
    ```
 
 Para detener los servicios:
@@ -129,19 +123,20 @@ El DAG `check_virtualenv` comprueba que todo esté bien configurado antes de cor
 2. Ejecutarlo con el botón **Trigger**.
 3. Si las tres tareas terminan en verde, el entorno está listo.
 
-## Entrenar y servir el modelo
+## Entrenar el modelo
 
-Con el stack levantado y `check_virtualenv` en verde, el recorrido completo es este.
+La búsqueda de hiperparámetros del Random Forest es un script, `experiments/hyperparam_search.py`. Parte de los datos que dejó el DAG
+`etl_diabetes` en `s3://data/processed/` y necesita el stack levantado.
 
-### 1. Preparar los datos
+Entorno local para correrlo (Python 3.13, con las versiones de la cátedra):
 
-En Airflow, activar `etl_diabetes` y ejecutarlo con **Trigger**. Descarga el dataset de UCI, lo limpia, separa train y test sin pacientes
-compartidos (71.583 y 30.180 encuentros) y los deja en `s3://data/processed/`, junto con `data.json` y el linaje del dataset en MLflow.
-Tarda unos 20 minutos, casi todo en la descarga.
+```bash
+uv venv --python 3.13 .venv
+source .venv/bin/activate
+uv pip install -r requirements-experimentos.txt
+```
 
-### 2. Entrenar el modelo
-
-La búsqueda de hiperparámetros del Random Forest se corre con un script, desde el entorno local del paso 6 y con el stack levantado:
+Variables de entorno y ejecución:
 
 ```bash
 export AWS_ACCESS_KEY_ID=minio AWS_SECRET_ACCESS_KEY=minio123 MLFLOW_S3_ENDPOINT_URL=http://localhost:9000
@@ -153,25 +148,13 @@ python experiments/hyperparam_search.py --train s3://data/processed/train.parque
 
 Hace 30 intentos con Optuna y validación cruzada de 5 folds agrupados por paciente, registra cada intento en MLflow y deja el mejor
 modelo en el registro como `reingreso_diabetes_rf_prod`, con el umbral de decisión como etiqueta (`umbral`). Con los datos del TP da
-un ROC-AUC de 0,6806 en validación cruzada y de 0,6774 en el test, contra 0,603 de la regla basal.
+un ROC-AUC de 0,6806 en validación cruzada y de 0,6774 en el test.
 
 El modelo nuevo siempre queda registrado, pero solo recibe el alias `champion` (el que sirve la API) si no había champion o si supera
 al vigente en el test. Con `--submuestreo` nunca lo recibe, porque se entrena con menos datos; para forzarlo está `--promover`. Todas las
 opciones están en [docs/experimento_hiperparametros.md](docs/experimento_hiperparametros.md).
 
-### 3. Consultar el modelo
-
-La API toma el `champion` y lo cambia sola, en menos de un minuto, cuando otro modelo pasa a tener el alias. En
-http://localhost:8800/docs se prueba el endpoint `POST /predict` (el contrato está en [docs/contrato_api.md](docs/contrato_api.md)) y el
-frontend está en http://localhost:8501. El frontend arranca en modo simulado (responde con la regla basal sin llamar a la API); para
-que consulte la API, poner `MODO_SIMULADO=0` en el `.env` y recrear el servicio con `docker compose --profile all up -d streamlit`.
-
-### Pruebas
-
-```bash
-python -m pytest tests/ -v                   # paquete readmission y búsqueda de hiperparámetros (con el entorno del paso 6)
-python tests/verificar_datos_procesados.py   # los datos que dejó el ETL coinciden con data.json
-```
+Las pruebas de la búsqueda se corren con `python -m pytest tests/test_hyperparam_search.py -v`.
 
 ## Configuración
 
@@ -211,15 +194,16 @@ Airflow crea estos entornos con `uv`. El `docker-compose.yaml` define `UV_CACHE_
 ## Estructura del repositorio
 
 ```
-airflow/dags/               DAGs: check_virtualenv y etl_diabetes
+airflow/dags/               DAGs: etl_diabetes, retrain_model
 airflow/secrets/            variables.yaml y connections.yaml
-configs/                    configuración de los datos, las variables y el modelo
-dockerfiles/                imágenes de Airflow, MLflow, Postgres y FastAPI
-docs/                       avance, contrato de la API y guía del experimento de hiperparámetros
+batch/                      predicción por lotes con Metaflow y consulta en Valkey
 experiments/                búsqueda de hiperparámetros
+dockerfiles/                imágenes de Airflow, MLflow, Postgres y FastAPI
+dockerfiles/fastapi/files/  copia de respaldo del modelo y de data.json
 frontend/                   app de Streamlit
-src/readmission/            paquete con el preprocesador, la regla basal y la configuración
 tests/                      pruebas
+docs/                       avance y diagramas
+data/                       copia de respaldo de diabetic_data.csv
 ```
 
 ## Sistemas en los que se probó
@@ -230,4 +214,4 @@ tests/                      pruebas
 
 ## Estado
 
-Los cambios entre entregas están en [CHANGELOG.md](CHANGELOG.md). El detalle de la entrega parcial, lo hecho, lo que faltaba y las decisiones está en [docs/avance.md](docs/avance.md).
+Esta es la versión de la entrega parcial. El detalle de lo hecho, lo que falta y cómo seguimos está en [docs/avance.md](docs/avance.md).

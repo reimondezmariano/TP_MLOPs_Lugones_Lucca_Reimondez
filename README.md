@@ -230,4 +230,4 @@ tests/                      pruebas
 
 ## Estado
 
-Esta es la versión de la entrega parcial. El detalle de lo hecho, lo que falta y cómo seguimos está en [docs/avance.md](docs/avance.md).
+Los cambios entre entregas están en [CHANGELOG.md](CHANGELOG.md). El detalle de la entrega parcial, lo hecho, lo que faltaba y las decisiones está en [docs/avance.md](docs/avance.md).

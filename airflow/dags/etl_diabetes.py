@@ -13,10 +13,13 @@ markdown_text = """
 ### ETL del dataset de reingreso hospitalario en pacientes diabeticos
 
 1. Descarga el dataset [Diabetes 130-US Hospitals for Years 1999-2008](https://archive.ics.uci.edu/dataset/296/diabetes+130-us+hospitals+for+years+1999-2008)
-   de UCI y lo guarda sin cambios en `s3://data/raw/diabetic_data.csv`.
+   de UCI y lo guarda sin cambios en `s3://data/raw/<fecha y hora de la corrida>/diabetic_data.csv`,
+   para no pisar los datos originales de corridas anteriores.
 2. Limpia los datos y arma las variables nuevas con las reglas que no dependen del split,
    y deja el resultado en `s3://data/interim/diabetic_limpio.parquet`.
 3. Separa train y test agrupando por paciente y los guarda en `s3://data/processed`.
+   Antes de guardar verifica filas, columnas, objetivo y que ningun paciente quede en los
+   dos conjuntos: si algo no cuadra, la tarea falla y el DAG se corta.
 4. Guarda la descripcion de los datos en `s3://data/data_info/data.json` y registra
    el linaje del dataset en MLflow.
 """
@@ -52,21 +55,30 @@ def etl_diabetes():
     def obtener_datos_originales() -> str:
         """Descarga el dataset desde UCI y lo guarda sin cambios en S3.
 
+        Cada corrida guarda el CSV en una carpeta con su fecha y hora (UTC), asi
+        quedan los datos originales de todas las corridas y se puede rastrear de
+        cuales salio cada entrenamiento.
+
         Returns:
             Ruta en S3 del CSV original, que recibe la tarea siguiente por XCom.
         """
+        import datetime
         import io
 
         import boto3
         from ucimlrepo import fetch_ucirepo
 
         bucket = "data"
-        key = "raw/diabetic_data.csv"
+        marca = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        key = f"raw/{marca}/diabetic_data.csv"
 
         # data.original conserva encounter_id y patient_nbr. patient_nbr hace
         # falta despues para que un mismo paciente no quede en train y en test.
         datos = fetch_ucirepo(id=296).data.original
         print(f"Dataset descargado: {datos.shape[0]} filas x {datos.shape[1]} columnas")
+        assert len(datos) > 0, "La descarga de UCI vino vacia"
+        faltantes = {"encounter_id", "patient_nbr", "readmitted"} - set(datos.columns)
+        assert not faltantes, f"Faltan columnas en los datos originales: {sorted(faltantes)}"
 
         # Se serializa en memoria y no en el disco del worker: la tarea
         # siguiente puede correr en otro worker y no veria ese archivo.
@@ -86,9 +98,9 @@ def etl_diabetes():
     def limpiar_y_crear_variables(ruta_raw: str) -> str:
         """Limpia el dataset y arma las variables nuevas (Parte 1 de la notebook).
 
-        Solo aplica reglas fijas, que no dependen de la particion: la moda de
-        race y el recorte en el percentil 99 se calculan con train en la tarea
-        del split.
+        Solo aplica reglas fijas, que no dependen de la particion. El recorte en
+        el percentil 99 no se hace aca: lo hace el preprocesador del modelo,
+        ajustado solo con train.
 
         Args:
             ruta_raw: ruta en S3 del CSV original.
@@ -238,6 +250,9 @@ def etl_diabetes():
         datos["number_inpatient_disc"] = datos["number_inpatient"].apply(discretizar_conteo)
 
         print(f"Datos limpios: {datos.shape[0]} filas x {datos.shape[1]} columnas")
+        assert len(datos) > 0, "No quedaron filas despues de la limpieza"
+        assert datos["encounter_id"].is_unique, "Hay encuentros repetidos"
+        assert datos["readmitted_temprano"].isin([0, 1]).all(), "El objetivo no es 0/1"
         print(f"Tasa de reingreso temprano: {datos['readmitted_temprano'].mean() * 100:.2f} %")
         print(f"Nulos restantes fuera de race: {int(datos.drop(columns=['race']).isnull().sum().sum())}")
 
@@ -304,9 +319,6 @@ def etl_diabetes():
         train = datos.iloc[idx_train].copy()
         test = datos.iloc[idx_test].copy()
 
-        pacientes_en_ambos = set(train["patient_nbr"]) & set(test["patient_nbr"])
-        assert len(pacientes_en_ambos) == 0, "Hay pacientes en train y en test"
-
         # Las 18 variables de la seccion 6.3 y patient_nbr como ultima columna de entrada:
         # el modelo la usa solo para agrupar por paciente en el target encoding.
         variables = [
@@ -317,8 +329,25 @@ def etl_diabetes():
             "familia_biguanidas", "A1Cresult",
         ]
         columnas = variables + ["patient_nbr", "readmitted_temprano"]
+        faltantes = set(columnas) - set(datos.columns)
+        assert not faltantes, f"Faltan columnas en los datos limpios: {sorted(faltantes)}"
         train = train[columnas].reset_index(drop=True)
         test = test[columnas].reset_index(drop=True)
+
+        # Controles antes de guardar (clase 5): si algo no cuadra, la tarea falla
+        # y los datos procesados de la corrida anterior quedan sin tocar.
+        assert len(train) + len(test) == len(datos), "Train y test no suman el total de filas"
+        assert len(train) > 0 and len(test) > 0, "Train o test quedaron vacios"
+        pacientes_en_ambos = set(train["patient_nbr"]) & set(test["patient_nbr"])
+        assert len(pacientes_en_ambos) == 0, f"{len(pacientes_en_ambos)} pacientes quedaron en train y en test"
+        # El split agrupado no da la proporcion exacta: se admite un margen de 2 puntos.
+        proporcion_test = len(test) / len(datos)
+        assert abs(proporcion_test - parametros["test_size"]) < 0.02, (
+            f"Test tiene el {proporcion_test:.1%} de las filas y se pidio {parametros['test_size']:.0%}")
+        for nombre, tabla in [("train", train), ("test", test)]:
+            assert list(tabla.columns) == columnas, f"{nombre}: columnas distintas de las esperadas"
+            assert tabla["readmitted_temprano"].notna().all(), f"{nombre}: hay objetivos nulos"
+            assert tabla["readmitted_temprano"].nunique() == 2, f"{nombre}: falta una de las dos clases"
 
         print(f"Train: {len(train)} filas ({len(train) / len(datos) * 100:.1f} %), "
               f"{train['patient_nbr'].nunique()} pacientes")
@@ -345,8 +374,9 @@ def etl_diabetes():
     def registrar_info_y_linaje(rutas: dict, parametros: dict) -> str:
         """Guarda la descripcion de los datos procesados y registra el linaje en MLflow.
 
-        El data.json describe las columnas de entrada del modelo: tipos y categorias
-        vistas en train. Lo usan el reentrenamiento y la API para validar lo que reciben.
+        El data.json describe las columnas de entrada del modelo: tipos, categorias,
+        rangos de las numericas y valores mas frecuentes vistos en train. Lo usan el
+        reentrenamiento, la API y el frontend para validar y armar lo que reciben.
 
         Args:
             rutas: rutas en S3 de train y test.
@@ -389,6 +419,13 @@ def etl_diabetes():
             "tipos": {c: str(t) for c, t in entradas.dtypes.items()},
             "categorias": {c: sorted(entradas[c].astype(str).unique().tolist())
                            for c in categoricas},
+            # Rangos y valor tipico de las numericas vistos en train: la API los usa para
+            # validar la entrada y el frontend para armar el formulario.
+            "rangos": {c: {"min": int(entradas[c].min()), "max": int(entradas[c].max()),
+                           "mediana": int(entradas[c].median())}
+                       for c in numericas},
+            "categoria_mas_frecuente": {c: str(entradas[c].astype(str).mode().iloc[0])
+                                        for c in categoricas},
             "filas_train": len(train),
             "filas_test": len(test),
             "tasa_reingreso_train": round(float(train[objetivo].mean()), 4),

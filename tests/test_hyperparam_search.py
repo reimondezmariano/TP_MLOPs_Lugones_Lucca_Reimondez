@@ -1,7 +1,8 @@
 """Tests de experiments/hyperparam_search.py: la decisión de promover al champion, el submuestreo y los argumentos.
 
 No necesitan MinIO, Docker ni el dataset: los datos son pacientes de juguete armados con las categorías de
-configs/features.yaml. Hace falta el entorno de requirements-experimentos.txt. Desde la raíz del repo:
+configs/features.yaml y MLflow corre contra una base SQLite en una carpeta temporal. Hace falta el entorno de
+requirements-experimentos.txt. Desde la raíz del repo:
 
     python -m pytest tests/test_hyperparam_search.py -v
 """
@@ -9,6 +10,7 @@ configs/features.yaml. Hace falta el entorno de requirements-experimentos.txt. D
 import sys
 from pathlib import Path
 
+import mlflow
 import numpy as np
 import pandas as pd
 import pytest
@@ -19,7 +21,11 @@ sys.path.insert(0, str(RAIZ / "experiments"))
 
 import hyperparam_search as hs  # noqa: E402  # pylint: disable=wrong-import-position
 from readmission import config  # noqa: E402  # pylint: disable=wrong-import-position
+from readmission.baseline import ReglaBasal  # noqa: E402  # pylint: disable=wrong-import-position
 from readmission.preprocess import columnas_entrada  # noqa: E402  # pylint: disable=wrong-import-position
+
+NOMBRE = "reingreso_diabetes_rf"
+PROD = f"{NOMBRE}_prod"
 
 
 def pacientes_de_juguete(n: int = 900, semilla: int = 0) -> pd.DataFrame:
@@ -100,3 +106,86 @@ def test_argumentos_por_defecto():
     args = hs.leer_argumentos([])
     assert (args.intentos, args.submuestreo, args.promover) == (hs.N_INTENTOS, 1.0, False)
     assert hs.leer_argumentos(["--promover"]).promover is True
+
+
+# ---------- el recorrido completo contra MLflow (SQLite en una carpeta temporal) ----------
+
+@pytest.fixture(name="entorno")
+def fixture_entorno(tmp_path, monkeypatch):
+    """Datos de juguete en archivos Parquet y un MLflow local; los artefactos quedan en la carpeta temporal."""
+    monkeypatch.chdir(tmp_path)  # MLflow deja los artefactos en ./mlruns
+    objetivo = config.cargar("base")["objetivo"]["columna"]
+    pacientes_de_juguete(900, 0).to_parquet(tmp_path / "train.parquet")
+    pacientes_de_juguete(300, 1).to_parquet(tmp_path / "test.parquet")
+    uri = f"sqlite:///{tmp_path / 'mlflow.db'}"
+    assert objetivo in pd.read_parquet(tmp_path / "train.parquet").columns
+    return {"train": str(tmp_path / "train.parquet"), "uri": uri, "tmp": tmp_path}
+
+
+def correr(entorno, *extra) -> mlflow.MlflowClient:
+    """Corre el script con 2 intentos y devuelve un cliente de MLflow apuntando al registro de la prueba."""
+    hs.main(["--train", entorno["train"], "--tracking-uri", entorno["uri"], "--intentos", "2", *extra])
+    return mlflow.MlflowClient(entorno["uri"], entorno["uri"])
+
+
+def version_champion(cliente, nombre=PROD) -> str:
+    """Número de la versión que hoy tiene el alias champion."""
+    return str(cliente.get_model_version_by_alias(nombre, "champion").version)
+
+
+def test_el_champion_no_se_pisa_sin_motivo(entorno):
+    """Registro vacío, submuestreo, empate y --promover: solo cambia el champion cuando corresponde."""
+    # 1) Registro vacío: se promueve y la versión guarda el umbral redondeado.
+    cliente = correr(entorno)
+    assert version_champion(cliente) == "1"
+    etiquetas = cliente.get_model_version(PROD, "1").tags
+    assert etiquetas["umbral"] == "0.14"
+    assert etiquetas["promovido"] == "True" and etiquetas["test_evaluado"] == "True"
+
+    # 2) Corrida corta con submuestreo: se registra la versión 2, pero el champion sigue siendo la 1.
+    cliente = correr(entorno, "--submuestreo", "0.5")
+    assert version_champion(cliente) == "1"
+    corta = cliente.get_model_version(PROD, "2").tags
+    assert corta["promovido"] == "False" and "submuestreo" in corta["motivo_promocion"]
+    assert float(corta["submuestreo"]) == 0.5
+
+    # 3) La misma corrida completa otra vez da lo mismo que el champion (empate): tampoco lo reemplaza.
+    cliente = correr(entorno)
+    assert version_champion(cliente) == "1"
+    assert cliente.get_model_version(PROD, "3").tags["promovido"] == "False"
+
+    # 4) Con --promover sí pasa a ser el champion, aunque no sea mejor.
+    cliente = correr(entorno, "--submuestreo", "0.5", "--promover")
+    assert version_champion(cliente) == "4"
+
+
+def test_si_el_test_no_se_puede_leer_el_modelo_se_registra_pero_no_pisa_al_champion(entorno):
+    """Sin test el modelo se registra con test_evaluado=False y no reemplaza a un champion que ya existe."""
+    inexistente = str(entorno["tmp"] / "no_existe.parquet")
+
+    # Con el registro vacío no hay a quién pisar: se promueve, pero la versión avisa que no se midió el test.
+    cliente = correr(entorno, "--test", inexistente)
+    etiquetas = cliente.get_model_version(PROD, "1").tags
+    assert version_champion(cliente) == "1"
+    assert etiquetas["test_evaluado"] == "False" and "test_roc_auc" not in etiquetas
+
+    # Con un champion vigente, una versión sin test no lo reemplaza.
+    cliente = correr(entorno, "--test", inexistente)
+    assert version_champion(cliente) == "1"
+    assert cliente.get_model_version(PROD, "2").tags["promovido"] == "False"
+
+
+# ---------- la regla basal contra los datos reales (solo si están en la carpeta del proyecto) ----------
+
+def test_regla_basal_da_lo_mismo_que_la_notebook():
+    """La regla basal da el ROC-AUC de la notebook en el test (se salta si no están los datos)."""
+    train, test = RAIZ / "data/processed/train.parquet", RAIZ / "data/processed/test.parquet"
+    if not (train.exists() and test.exists()):
+        pytest.skip("hacen falta data/processed/train.parquet y test.parquet (los deja el DAG etl_diabetes)")
+    from sklearn.metrics import roc_auc_score  # pylint: disable=import-outside-toplevel
+    feat, base = config.cargar("features"), config.cargar("base")
+    objetivo, variable = base["objetivo"]["columna"], feat["basal"]["variable"]
+    tr, te = pd.read_parquet(train), pd.read_parquet(test)
+    regla = ReglaBasal(variable, feat["basal"]["niveles"]).fit(tr[[variable]], tr[objetivo])
+    auc = roc_auc_score(te[objetivo], regla.predict_proba(te[[variable]])[:, 1])
+    assert auc == pytest.approx(0.603, abs=0.001)  # el valor de la notebook en el test

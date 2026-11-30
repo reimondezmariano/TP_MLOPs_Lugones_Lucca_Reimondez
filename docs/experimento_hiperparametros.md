@@ -9,7 +9,7 @@ Sigue el esquema del experimento de la cátedra (`notebook_example/experiment_ml
 intento, modelo guardado con `cloudpickle` y firma, y un registro en dos pasos (`_dev` y `_prod`).
 
 La configuración por defecto es 30 intentos, 300 árboles, todo el train y 5 folds agrupados por paciente. Es la de la
-notebook `notebooks/TP_FINAL_OAA/TP_FINAL_OAA.ipynb`, que parte de la del TP de Aprendizaje de Máquina (60 intentos y 500
+notebook del TP de Aprendizaje de Máquina convertida a una sola notebook (ya no está en el repositorio), que parte de la del TP original (60 intentos y 500
 árboles) con menos intentos y árboles para acortar el tiempo. Para acortarlo todavía más, la cantidad de intentos y la
 fracción del train que se usa se pueden cambiar desde la línea de comandos (`--intentos` y `--submuestreo`); los árboles y
 los folds quedan fijos.

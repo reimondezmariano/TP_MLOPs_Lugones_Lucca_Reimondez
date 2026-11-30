@@ -1,4 +1,4 @@
-# Hiperparámetros ganadores de la carrera de M5 de la notebook notebooks/TP_FINAL_OAA/TP_FINAL_OAA.ipynb (30 evaluaciones por mecanismo, Random
+# Hiperparámetros ganadores de la carrera de M5 de la notebook del TP de Aprendizaje de Máquina (30 evaluaciones por mecanismo, Random
 # Forest de 300 árboles) y umbrales de M6, solo para los dos algoritmos que se conservan (regresión logística y Random Forest).
 # El pipeline los aplica; re-buscarlos es experiments/hyperparam_search.py.
 elegido: Random Forest

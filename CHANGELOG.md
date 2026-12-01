@@ -30,3 +30,22 @@ Qué cambió entre una entrega y la siguiente. Cada línea indica el pull reques
 
 - `notebooks/TP_FINAL_OAA/` (#18): la notebook de casi 4 MB, el CSV completo de 19 MB y los resultados de la carrera de
   hiperparámetros. El pipeline no los usa, y sus resultados quedaron en `configs/model.yaml`.
+
+### Datos y frontend (Florencia)
+
+#### Agregado
+
+- Validaciones dentro del DAG `etl_diabetes` (#11): filas, columnas, objetivo y pacientes compartidos entre train y test. Si algo no
+  cuadra, la tarea falla antes de escribir en `s3://data/processed`.
+- Los datos originales de UCI se guardan en `s3://data/raw/<fecha y hora>/`, una carpeta por corrida (#11).
+- `data.json` suma los rangos de las variables numéricas y la categoría más frecuente de cada categórica (#11).
+- Frontend en Streamlit con el formulario de las 18 variables, servicio `streamlit` en el puerto 8501 (#12).
+- Tests del paquete `readmission`: configuración, preprocesador, target encoding sin fuga, recorte p99 y regla basal (#13).
+- Secciones «Ejecutar el ETL» y «Usar el frontend» del README.
+
+#### Cambiado
+
+- El frontend consulta la API por defecto y explica en pantalla el error 503 cuando no hay champion (#21). La respuesta
+  simulada con la regla basal queda disponible con `MODO_SIMULADO=1`.
+- La docstring del DAG `etl_diabetes` ya no nombra la notebook que salió del repositorio (#20).
+- El README indica que los datos salen de UCI y no de un CSV del repositorio, y suma Streamlit al diagrama.

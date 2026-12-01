@@ -18,7 +18,7 @@ El modelo viene del trabajo de Aprendizaje de Máquina I: un Random Forest sobre
 
 ```mermaid
 flowchart LR
-    CSV[diabetic_data.csv] --> ETL
+    UCI[Dataset de UCI] --> ETL
 
     subgraph Airflow
         ETL[DAG etl_diabetes]
@@ -42,12 +42,15 @@ flowchart LR
     EXP --> REG
     REG --> API[API REST<br/>FastAPI]
     INFO --> API
+    INFO --> WEB[Frontend<br/>Streamlit]
+    WEB --> API
 ```
 
-1. **Airflow** orquesta el procesamiento. El DAG `etl_diabetes` carga el CSV original, lo limpia, arma las variables finales, separa train y test agrupando por paciente y guarda todo en MinIO.
+1. **Airflow** orquesta el procesamiento. El DAG `etl_diabetes` descarga los datos de UCI, los limpia, arma las variables finales, separa train y test agrupando por paciente y guarda todo en MinIO.
 2. **MinIO** funciona como almacenamiento de objetos compatible con S3. Guarda los datos crudos, los procesados y `data.json`, que describe las columnas, sus tipos y las categorías válidas.
 3. **MLflow** registra el experimento de búsqueda de hiperparámetros y guarda el mejor pipeline en el registro de modelos con el alias `champion`.
 4. **FastAPI** sirve el modelo `champion` y valida cada pedido según `data.json`, así el entrenamiento y el servicio usan exactamente las mismas columnas.
+5. **Streamlit** ofrece un formulario para cargar un paciente, armado también a partir de `data.json`, que consulta la API y muestra la probabilidad de reingreso y la clase.
 
 ## Requisitos
 
@@ -134,6 +137,31 @@ El DAG `check_virtualenv` comprueba que todo esté bien configurado antes de cor
 2. Ejecutarlo con el botón **Trigger**.
 3. Si las tres tareas terminan en verde, el entorno está listo.
 
+## Ejecutar el ETL
+
+El DAG `etl_diabetes` prepara los datos que usan el entrenamiento, la API y el frontend.
+
+1. En Airflow (`localhost:8080`), activar `etl_diabetes` y ejecutarlo con **Trigger**.
+2. Esperar a que las cinco tareas terminen en verde. La primera corrida tarda unos 20 minutos, casi todo en la descarga desde UCI.
+
+Qué deja en MinIO:
+
+| Ruta | Contenido |
+|---|---|
+| `s3://data/raw/<fecha y hora>/diabetic_data.csv` | Datos originales de UCI, en una carpeta por corrida para no pisar las anteriores |
+| `s3://data/processed/train.parquet` y `test.parquet` | Las 18 variables, `patient_nbr` y el objetivo, separados por paciente (70/30) |
+| `s3://data/data_info/data.json` | Columnas, tipos, categorías, rangos y valores más frecuentes vistos en train |
+
+Además registra el linaje del dataset en MLflow, en el experimento `reingreso_diabetes`.
+
+El DAG valida los datos antes de guardarlos: que train y test sumen el total, que ningún paciente quede en los dos, que estén las columnas esperadas y las dos clases. Si algo no cuadra, la tarea falla y quedan los datos de la corrida anterior.
+
+Para verificar el resultado desde la máquina local, con el entorno del paso 6 de la instalación:
+
+```bash
+python tests/verificar_datos_procesados.py
+```
+
 ## Entrenar el modelo
 
 La búsqueda de hiperparámetros del Random Forest es un script, `experiments/hyperparam_search.py`. Parte de los datos que dejó el DAG
@@ -166,6 +194,12 @@ al vigente en el test. Con `--submuestreo` nunca lo recibe, porque se entrena co
 opciones están en [docs/experimento_hiperparametros.md](docs/experimento_hiperparametros.md).
 
 Las pruebas de la búsqueda se corren con `python -m pytest tests/test_hyperparam_search.py -v`.
+
+## Usar el frontend
+
+El frontend en Streamlit está en `localhost:8501`. Arma un formulario con las 18 variables a partir de `data.json`, manda el paciente a la API y muestra la probabilidad de reingreso, la clase y el umbral de decisión.
+
+Necesita que haya corrido el ETL, por `data.json`, y que exista un modelo con el alias `champion` en MLflow. Si la API no tiene modelo, lo avisa en pantalla. Para probar el formulario sin modelo, se puede poner `MODO_SIMULADO=1` en el `.env`: responde con la regla basal de internaciones previas, sin llamar a la API.
 
 ## Configuración
 

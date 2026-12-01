@@ -31,7 +31,9 @@ cd batch && python ./metaflow/batch_processing.py run
 `exportar_champion.py` toma el `champion` y baja el conjunto de prueba del ETL de `s3://data/processed/test.parquet`, así que
 antes tiene que haber corrido el DAG `etl_diabetes` (con `--datos RUTA` se usa un parquet local). Después de correr el flujo, la notebook
 `notebook_redis_out/redis_out.ipynb` consulta las predicciones en Valkey por el hash de la entrada y devuelve un valor por
-defecto si la entrada no está. Lee `batch_x.csv` de su propia carpeta: `cp batch/salida/batch_x.csv batch/notebook_redis_out/`.
+la predicción de la regla basal si la entrada no está (la peor respuesta posible pero siempre contesta: solo mira las
+internaciones previas; se ajusta con `s3://data/processed/train.parquet`, así que la notebook también necesita las
+variables `AWS_*` y el ETL corrido). Lee `batch_x.csv` de su propia carpeta: `cp batch/salida/batch_x.csv batch/notebook_redis_out/`.
 
 **Credenciales.** El flujo y la notebook no tienen credenciales escritas: las leen del entorno. `AWS_ACCESS_KEY_ID` y
 `AWS_SECRET_ACCESS_KEY` son obligatorias (si faltan, el flujo corta con un mensaje). Las demás son opcionales:

@@ -70,6 +70,15 @@ def cargar_champion_falso(probabilidad: float = 0.2, umbral: float = 0.139999999
     return modelo
 
 
+@pytest.fixture(autouse=True)
+def sin_llave(monkeypatch):
+    """Sin API_KEY, la API no pide llave: así los tests no dependen de lo exportado en la terminal.
+
+    Los tests de la llave están en test_api_llave.py.
+    """
+    monkeypatch.delenv("API_KEY", raising=False)
+
+
 @pytest.fixture
 def cliente(monkeypatch):
     """Cliente con un champion falso cargado y sin consultas a MLflow."""

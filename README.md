@@ -72,6 +72,8 @@ flowchart LR
 
    Reemplazar el valor de `AIRFLOW_UID` por el número que devuelve. En macOS y Windows se deja `50000`.
 
+   Si después marcás el `.env` con `git update-index --skip-worktree .env` para no subir ese cambio, `git pull` deja de traer las variables nuevas del `.env`, como `API_KEY`, y el compose avisa cuál falta. Para ver las que hay en el repositorio: `git show origin/main:.env`.
+
 3. Levantar todos los servicios:
 
    ```bash

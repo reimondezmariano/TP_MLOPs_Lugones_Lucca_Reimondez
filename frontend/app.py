@@ -19,6 +19,7 @@ import streamlit as st
 API_URL = os.getenv("API_URL", "http://fastapi:8800")
 DATA_INFO_PATH = os.getenv("DATA_INFO_PATH", "s3://data/data_info/data.json")
 MODO_SIMULADO = os.getenv("MODO_SIMULADO", "0") == "1"
+API_KEY = os.getenv("API_KEY", "")
 
 # Nombres para mostrar en el formulario. Las claves son las columnas que espera la API.
 ETIQUETAS = {
@@ -125,10 +126,15 @@ if enviado:
         resultado = respuesta_simulada(paciente)
     else:
         try:
-            respuesta = requests.post(f"{API_URL}/predict", json=paciente, timeout=15)
+            respuesta = requests.post(f"{API_URL}/predict", json=paciente, timeout=15,
+                                      headers={"X-API-Key": API_KEY})
         except requests.exceptions.RequestException:
             st.error(f"La API no responde en {API_URL}. Revisá que el contenedor "
                      "fastapi esté levantado.")
+            st.stop()
+        if respuesta.status_code == 401:
+            st.error("La API rechazó la llave de acceso. Revisá que API_KEY esté definida "
+                     "en el .env y que los contenedores se hayan levantado con ese valor.")
             st.stop()
         if respuesta.status_code == 503:
             st.error("La API está levantada pero todavía no tiene un modelo para responder. "

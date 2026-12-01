@@ -13,6 +13,17 @@ Define qué recibe y qué devuelve la API de predicción. Lo usan el frontend (`
 | `GET` | `/` | Estado del servicio y versión del modelo cargado |
 | `POST` | `/predict` | Predice el reingreso temprano de un paciente |
 
+## Llave de acceso
+
+`POST /predict` pide una llave en el encabezado `X-API-Key`, la que define `API_KEY` en el `.env`. `GET /` no la pide, para que funcione el chequeo de salud del contenedor. En `/docs`, la llave se carga con el botón **Authorize**.
+
+```bash
+curl -X POST http://localhost:8800/predict \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: <valor de API_KEY>" \
+  -d @paciente.json
+```
+
 ## Entrada de `POST /predict`
 
 Un objeto JSON con exactamente las 18 variables. No se aceptan campos de más ni faltantes. `patient_nbr` no se pide: la API lo completa con 0, porque el modelo solo lo usa para agrupar durante el entrenamiento y al predecir no cambia el resultado.
@@ -118,6 +129,7 @@ Si el modelo no se pudo cargar, `modelo_cargado` es `false` y `version_modelo` y
 
 | Código | Cuándo | Cuerpo |
 |---|---|---|
+| `401` | Falta el encabezado `X-API-Key` o la llave no es válida | `{"detail": "<motivo en lenguaje claro>"}` |
 | `422` | Falta un campo, sobra un campo, un tipo no corresponde, un número está fuera de rango o una categoría no es válida | Formato estándar de FastAPI: una lista en `detail`, con el campo en `loc` y el motivo en `msg` |
 | `503` | MLflow no responde o no hay un modelo con el alias `champion` | `{"detail": "<motivo en lenguaje claro>"}` |
 

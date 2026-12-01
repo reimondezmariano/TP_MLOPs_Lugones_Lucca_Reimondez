@@ -58,5 +58,17 @@ que da la API del grupo (probado con 300 encuentros al azar y con los datos que 
   respecto de la API. Con los datos del ETL del grupo (que usa nombres) el problema no aparece hoy, pero `load_data` igual lee
   como número solo las cuatro numéricas del modelo y todo lo demás como texto. Un error de este tipo no da ningún aviso: la
   comparación contra el champion con los mismos datos mal leídos coincide igual, y solo se vio al comparar contra la API.
+- **«NULL» es una categoría, no un dato faltante.** `discharge_disposition_id` y `admission_source_id` traen el texto `NULL` del
+  dataset de UCI (1.129 y 1.965 de los 30.180 encuentros de prueba). `pd.read_csv` lo convierte por defecto en `NaN`: el modelo
+  lo trata distinto que al texto y la clave del hash deja de coincidir con la que arma quien consulta. `leer_lote` usa
+  `keep_default_na=False` y la notebook también. Se vio al comparar contra la API con filas que traen `NULL`.
 - **No se miden métricas de acierto:** en una predicción por lotes real todavía no se sabe quién reingresó.
 
+
+## Estado
+
+- **Verificado (1/12/2026, Python 3.12, stack del proyecto con el main de ese día):** `exportar_champion.py --subir` carga los
+  cuatro archivos al bucket `batch`; el flujo corre completo en unos 7 segundos y deja 30.180 claves en la base 1 de Valkey (la 0
+  queda para Celery); la predicción guardada coincide con la de la API (con su llave `X-API-Key`) en 300 de 300 encuentros al azar,
+  50 de ellos con `NULL`; la notebook se ejecutó y consultó 200 entradas. `tests/test_batch_lote.py` (6 tests) y Pylint 10/10.
+- **No verificado:** el flujo no se probó con otra versión de Python ni fuera del stack del proyecto.

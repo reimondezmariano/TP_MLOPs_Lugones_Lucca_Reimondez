@@ -107,7 +107,7 @@ Esto define la parte de la API para la final:
 - Carga `models:/reingreso_diabetes_rf_prod@champion` desde MLflow.
 - Lee el umbral de la etiqueta `umbral` de esa versión y lo convierte con `float()`.
 - Recibe las 18 variables, validadas según `data.json`. El modelo espera además `patient_nbr` como última columna: solo sirve para agrupar durante el entrenamiento, al predecir no cambia el resultado, y la API la completa con un valor de relleno (0) sin pedírsela al usuario.
-- La imagen de FastAPI tiene que incluir el paquete `readmission` y usar la misma versión de Python con que se entrenó el modelo. Hoy los scripts usan Python 3.13 y la imagen 3.12, así que hay que alinearlas.
+- La imagen de FastAPI tiene que incluir el paquete `readmission` y usar la misma versión de Python con que se entrenó el modelo. Los scripts de `experiments/` funcionan con Python 3.12 y 3.13; la imagen tiene que usar la misma versión que el entorno donde se entrena.
 
 ## Lo que falta y cómo seguimos
 
@@ -121,4 +121,4 @@ Esto define la parte de la API para la final:
 
 - Ubuntu en WSL2 (Windows), Docker Desktop.
 - macOS, Docker Desktop: el ETL, el paquete `readmission` y la infraestructura.
-- Python 3.13 con las versiones de la cátedra (MLflow 3.16.1, scikit-learn 1.9.1, Optuna 5.0.0, awswrangler 3.17.1) para los scripts de `experiments/`.
+- Python 3.13 (y, con posterioridad a la entrega, también 3.12) con las versiones de la cátedra (MLflow 3.16.1, scikit-learn 1.9.1, Optuna 5.0.0, awswrangler 3.17.1) para los scripts de `experiments/`.

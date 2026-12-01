@@ -45,6 +45,17 @@ def test_una_categoria_con_aspecto_de_numero_sigue_siendo_texto(tmp_path, feat):
     assert pd.read_csv(ruta)["number_inpatient_disc"].dtype.kind == "i"  # lo que pasaba sin el tipo
 
 
+def test_null_es_una_categoria_y_no_un_dato_faltante(tmp_path, feat):
+    ruta = tmp_path / "lote.csv"
+    pd.DataFrame({"time_in_hospital": [3, 5], "admission_source_id": ["NULL", "7"]}).to_csv(ruta, index=False)
+
+    lote = leer_lote(ruta, feat, ["time_in_hospital", "admission_source_id"])
+
+    assert list(lote["admission_source_id"]) == ["NULL", "7"]
+    assert not lote.isna().any().any()
+    assert clave_de_fila(lote.iloc[0].tolist()) == clave_de_fila([3, "NULL"])
+
+
 def test_la_clave_es_el_sha256_de_los_valores():
     esperado = hashlib.sha256("5 49 [30-40) 0".encode()).hexdigest()
     assert clave_de_fila([5, 49, "[30-40)", "0"]) == esperado

@@ -2,7 +2,8 @@
 
 Pipeline de reingreso hospitalario temprano (menos de 30 dias) en pacientes
 diabeticos. Descarga los datos originales desde UCI, los limpia y arma las
-variables nuevas siguiendo la Parte 1 de notebooks/TP_FINAL_OAA/TP_FINAL_OAA.ipynb.
+variables nuevas siguiendo la Parte 1 de la notebook del TP de Aprendizaje de Maquina, que quedo
+fuera del repositorio porque el pipeline no la usa.
 """
 
 import datetime

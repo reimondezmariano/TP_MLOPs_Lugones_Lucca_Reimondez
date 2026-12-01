@@ -112,14 +112,23 @@ def test_argumentos_por_defecto():
 
 @pytest.fixture(name="entorno")
 def fixture_entorno(tmp_path, monkeypatch):
-    """Datos de juguete en archivos Parquet y un MLflow local; los artefactos quedan en la carpeta temporal."""
+    """Datos de juguete en archivos Parquet y un MLflow local; los artefactos quedan en la carpeta temporal.
+
+    Al terminar devuelve la dirección de MLflow que había antes, para no afectar a las pruebas que corran después.
+    """
     monkeypatch.chdir(tmp_path)  # MLflow deja los artefactos en ./mlruns
+    # El script fija la dirección de MLflow para todo el proceso (y la variable de entorno). Se guarda la de antes
+    # para devolverla al terminar: si no, otras pruebas que corran después (por ejemplo las de la API) encuentran
+    # este registro.
+    anterior = mlflow.get_tracking_uri()
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", anterior)  # monkeypatch restaura la variable original al terminar
     objetivo = config.cargar("base")["objetivo"]["columna"]
     pacientes_de_juguete(900, 0).to_parquet(tmp_path / "train.parquet")
     pacientes_de_juguete(300, 1).to_parquet(tmp_path / "test.parquet")
     uri = f"sqlite:///{tmp_path / 'mlflow.db'}"
     assert objetivo in pd.read_parquet(tmp_path / "train.parquet").columns
-    return {"train": str(tmp_path / "train.parquet"), "uri": uri, "tmp": tmp_path}
+    yield {"train": str(tmp_path / "train.parquet"), "uri": uri, "tmp": tmp_path}
+    mlflow.set_tracking_uri(anterior)
 
 
 def correr(entorno, *extra) -> mlflow.MlflowClient:

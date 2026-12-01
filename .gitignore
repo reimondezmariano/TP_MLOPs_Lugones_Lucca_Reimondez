@@ -174,3 +174,5 @@ notebooks/TP_FINAL_OAA/
 # Predicción por lotes: archivos generados por batch/exportar_champion.py y copia local de los datos de la notebook
 batch/salida/
 batch/notebook_redis_out/batch_x.csv
+batch/.metaflow/
+batch/metaflow.s3.*/

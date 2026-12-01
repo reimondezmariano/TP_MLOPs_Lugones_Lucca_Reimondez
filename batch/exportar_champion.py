@@ -2,8 +2,9 @@
 
 Genera en `batch/salida/` (no se versiona):
 
-    * `batch_x.csv`: las 18 variables de los encuentros a predecir (el conjunto de prueba del ETL), sin identificadores
-      ni la variable objetivo.
+    * `batch_x.csv`: las 18 variables de los encuentros a predecir (el conjunto de prueba del ETL, que baja de
+      `s3://data/processed/test.parquet`; con `--datos` se indica un parquet local), sin identificadores ni la variable
+      objetivo.
     * `batch_y.csv`: la variable objetivo de esos encuentros (no la usa el flujo).
     * `model.pkl`: el `champion` del registro (`<nombre>_prod@champion`), serializado con cloudpickle, que es como lo
       guarda MLflow.
@@ -18,6 +19,7 @@ Ejemplos (con el stack levantado):
     python batch/exportar_champion.py --subir    # además los sube al bucket `batch`
 """
 import argparse
+import io
 import os
 import sys
 from pathlib import Path
@@ -26,7 +28,7 @@ import boto3
 import cloudpickle
 import mlflow
 import pandas as pd
-from botocore.exceptions import NoCredentialsError
+from botocore.exceptions import ClientError, NoCredentialsError
 from mlflow import MlflowClient
 from mlflow.exceptions import MlflowException
 
@@ -38,6 +40,7 @@ from readmission.preprocess import columnas_entrada  # noqa: E402  # pylint: dis
 
 DESTINO = Path(__file__).resolve().parent / "salida"
 OBJETIVO = "readmitted_temprano"
+CLAVE_TEST = "processed/test.parquet"
 
 
 def subir_al_bucket(bucket: str, endpoint: str) -> None:
@@ -61,6 +64,31 @@ def subir_al_bucket(bucket: str, endpoint: str) -> None:
                          "AWS_SECRET_ACCESS_KEY.") from error
 
 
+def leer_encuentros(ruta, endpoint: str) -> pd.DataFrame:
+    """Lee los encuentros a predecir: del archivo indicado o, por defecto, del test que dejó el ETL en MinIO.
+
+    Args:
+        ruta: parquet local, o `None` para bajar `s3://data/processed/test.parquet` (el bucket se cambia con
+            `DATA_BUCKET_NAME`).
+        endpoint: dirección de MinIO, por ejemplo `http://localhost:9000`.
+
+    Returns:
+        DataFrame con el conjunto de prueba del ETL.
+    """
+    if ruta:
+        return pd.read_parquet(ruta)
+    bucket = os.environ.get("DATA_BUCKET_NAME", "data")
+    try:
+        objeto = boto3.client("s3", endpoint_url=endpoint).get_object(Bucket=bucket, Key=CLAVE_TEST)
+    except NoCredentialsError as error:
+        raise SystemExit("Faltan las credenciales de MinIO: exportar AWS_ACCESS_KEY_ID y "
+                         "AWS_SECRET_ACCESS_KEY.") from error
+    except ClientError as error:
+        raise SystemExit(f"No se pudo leer s3://{bucket}/{CLAVE_TEST} ({error}): correr antes el DAG etl_diabetes "
+                         "o indicar un parquet con --datos.") from error
+    return pd.read_parquet(io.BytesIO(objeto["Body"].read()))
+
+
 def main(argv=None) -> None:
     """Escribe en `batch/salida/` los datos, el modelo y el umbral.
 
@@ -68,8 +96,9 @@ def main(argv=None) -> None:
         argv: argumentos de la línea de comandos (por defecto, `sys.argv`).
     """
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--datos", default=str(RAIZ / "data" / "processed" / "test.parquet"),
-                        help="Parquet con los encuentros a predecir (los que deja el ETL).")
+    parser.add_argument("--datos", default=None,
+                        help="Parquet local con los encuentros a predecir. Por defecto se baja el test del ETL desde "
+                             "s3://data/processed/test.parquet.")
     parser.add_argument("--tracking-uri", default=os.environ.get("MLFLOW_TRACKING_URI", "http://localhost:5001"))
     parser.add_argument("--nombre-modelo", default="reingreso_diabetes_rf",
                         help="Prefijo del registro: se usa `<nombre>_prod`.")
@@ -90,7 +119,7 @@ def main(argv=None) -> None:
                          "o experiments/compare_models.py --registrar") from error
     modelo = mlflow.sklearn.load_model(f"models:/{nombre_prod}@champion")
 
-    datos = pd.read_parquet(args.datos)
+    datos = leer_encuentros(args.datos, args.endpoint)
     variables = [c for c in columnas_entrada(config.cargar("features")) if c != "patient_nbr"]
     DESTINO.mkdir(parents=True, exist_ok=True)
     datos[variables].to_csv(DESTINO / "batch_x.csv", index=False)

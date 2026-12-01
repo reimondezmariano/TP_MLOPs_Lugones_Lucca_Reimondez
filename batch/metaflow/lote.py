@@ -16,6 +16,11 @@ def tipos_de_lectura(feat: dict, columnas: list) -> dict:
     columna de categorías "0", "1" que en ese lote no trae ninguna "3 o mas"). El modelo se entrenó con las categóricas
     como texto y con enteros no las reconoce: da otras probabilidades y no avisa.
 
+    Tampoco hay que dejar que pandas convierta en dato faltante los textos «NULL», «NA» o «None»: «NULL» es una
+    categoría de `discharge_disposition_id` y de `admission_source_id` en los datos del ETL (la tienen 1.129 y 1.965 de
+    los 30.180 encuentros de prueba), y como `NaN` el modelo la trata distinto y la clave del hash deja de coincidir con
+    la de la API.
+
     Args:
         feat: contenido de configs/features.yaml.
         columnas: columnas que recibe el modelo.
@@ -37,7 +42,7 @@ def leer_lote(ruta, feat: dict, columnas: list) -> pd.DataFrame:
     Returns:
         DataFrame con las categóricas como texto.
     """
-    return pd.read_csv(ruta, dtype=tipos_de_lectura(feat, columnas))
+    return pd.read_csv(ruta, dtype=tipos_de_lectura(feat, columnas), keep_default_na=False)
 
 
 def clave_de_fila(valores) -> str:

@@ -12,17 +12,20 @@ Qué hace:
     3. Prueba combinaciones con Optuna (TPE). Cada intento es un run anidado en MLflow con sus parámetros,
        el ROC-AUC medio de los folds y el desvío.
     4. Con la mejor combinación reentrena sobre todo el train y registra el modelo como `<nombre>_dev`.
-    5. Mide el modelo en el test (solo se informa; no participa en la elección) y lo promueve a `<nombre>_prod`
-       con el alias `champion`, el umbral de decisión como tag y la curva de calibración como artefacto.
+    5. Mide el modelo en el test (solo se informa; no participa en la elección) y lo registra en `<nombre>_prod`
+       con el umbral de decisión como tag y la curva de calibración como artefacto. Le pone el alias `champion`
+       solo si no había champion o si lo supera en el ROC-AUC del test (nunca con --submuestreo, salvo --promover);
+       si no, la versión queda registrada y el champion vigente no cambia.
 
-Configuración por defecto: espacio de búsqueda de M5 de la notebook, 300 árboles, todo el train y 5 folds agrupados por
-paciente. Las evaluaciones con Optuna (TPE, semilla 42) son 30 y no las 60 del TP, para acortar el tiempo: el ROC-AUC queda
-igual, pero los hiperparámetros ganadores pueden diferir. Para acortar todavía más el tiempo (por ejemplo, en una máquina
-con pocos núcleos) se pueden cambiar dos cosas desde la línea de comandos:
+Configuración por defecto: espacio de búsqueda de M5 de la notebook, 300 árboles, todo el train y 5 folds
+agrupados por paciente. Las evaluaciones con Optuna (TPE, semilla 42) son 30 y no las 60 del TP, para acortar el tiempo:
+el ROC-AUC queda igual, pero los hiperparámetros ganadores pueden diferir. Para acortar todavía más el tiempo (por
+ejemplo, en una máquina con pocos núcleos) se pueden cambiar dos cosas desde la línea de comandos:
     --intentos N        cantidad de evaluaciones de Optuna (por defecto 30)
     --submuestreo F     fracción de los pacientes del train que se usa, entre 0 y 1 (por defecto 1, todo el train)
-Con el submuestreo la búsqueda y el modelo registrado usan menos datos, así que sus métricas no son comparables con las de
-la notebook; el test se mide siempre completo. Con los valores por defecto el resultado es el mismo de siempre.
+Con el submuestreo la búsqueda y el modelo registrado usan menos datos, así que sus métricas no son comparables
+con las de la notebook; el test se mide siempre completo. Con los valores por defecto el resultado es el mismo de
+siempre.
 
 Variables de entorno (las mismas que usa el stack de la cátedra; van en el .env, nunca en el código):
     AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY   credenciales de MinIO
@@ -49,9 +52,6 @@ import time
 import warnings
 from pathlib import Path
 
-import matplotlib
-
-matplotlib.use("Agg")  # sin ventana: tiene que correr dentro de un contenedor
 import awswrangler as wr
 import matplotlib.pyplot as plt
 import mlflow
@@ -67,16 +67,18 @@ from sklearn.metrics import f1_score, precision_score, recall_score, roc_auc_sco
 from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.pipeline import Pipeline
 
+plt.switch_backend("Agg")  # sin ventana: tiene que correr dentro de un contenedor
+
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ / "src"))
 
 # El paquete del repo del grupo es `readmission`; `readmision` es el nombre de la versión previa del paquete.
 try:
-    from readmission import config  # noqa: E402
-    from readmission.preprocess import columnas_entrada, construir_preprocesador  # noqa: E402
+    from readmission import config  # noqa: E402  # pylint: disable=wrong-import-position
+    from readmission.preprocess import columnas_entrada, construir_preprocesador  # noqa: E402  # pylint: disable=wrong-import-position
 except ImportError:
-    from readmision import config  # noqa: E402
-    from readmision.preprocess import columnas_entrada, construir_preprocesador  # noqa: E402
+    from readmision import config  # noqa: E402  # pylint: disable=wrong-import-position
+    from readmision.preprocess import columnas_entrada, construir_preprocesador  # noqa: E402  # pylint: disable=wrong-import-position
 
 log = logging.getLogger("hyperparam_search")
 
@@ -183,7 +185,8 @@ def submuestrear_pacientes(train: pd.DataFrame, fraccion: float, semilla: int) -
     if fraccion >= 1:
         return train
     pacientes = train["patient_nbr"].unique()
-    azar = np.random.RandomState(semilla)
+    # RandomState (y no default_rng) para repetir exactamente el mismo sorteo de pacientes de siempre.
+    azar = np.random.RandomState(semilla)  # pylint: disable=no-member
     elegidos = azar.choice(pacientes, size=max(1, int(round(len(pacientes) * fraccion))), replace=False)
     return train[train["patient_nbr"].isin(elegidos)].reset_index(drop=True)
 
@@ -202,16 +205,16 @@ def preparar_folds(train: pd.DataFrame, objetivo: str, feat: dict, semilla: int,
         n_folds: cantidad de folds.
 
     Returns:
-        Lista con un diccionario por fold: `Ztr`, `Zva`, `ytr`, `yva` e `idx_va` (posiciones de validación).
+        Lista con un diccionario por fold: `z_tr`, `z_va`, `ytr`, `yva` e `idx_va` (posiciones de validación).
     """
-    X, y = train[columnas_entrada(feat)], train[objetivo].to_numpy()
+    entradas, y = train[columnas_entrada(feat)], train[objetivo].to_numpy()
     cv = StratifiedGroupKFold(n_splits=n_folds, shuffle=True, random_state=semilla)
     folds = []
-    for k, (idx_tr, idx_va) in enumerate(cv.split(X, y, groups=train["patient_nbr"])):
+    for k, (idx_tr, idx_va) in enumerate(cv.split(entradas, y, groups=train["patient_nbr"])):
         prep = construir_preprocesador(feat, semilla)
-        Ztr = prep.fit_transform(X.iloc[idx_tr], y[idx_tr])
-        Zva = prep.transform(X.iloc[idx_va])
-        folds.append({"Ztr": Ztr, "Zva": Zva, "ytr": y[idx_tr], "yva": y[idx_va], "idx_va": idx_va})
+        z_tr = prep.fit_transform(entradas.iloc[idx_tr], y[idx_tr])
+        z_va = prep.transform(entradas.iloc[idx_va])
+        folds.append({"z_tr": z_tr, "z_va": z_va, "ytr": y[idx_tr], "yva": y[idx_va], "idx_va": idx_va})
         log.info("fold %d/%d listo (%d train, %d validación)", k + 1, n_folds, len(idx_tr), len(idx_va))
     return folds
 
@@ -232,8 +235,8 @@ def evaluar(params: dict, folds: list, n_arboles: int, semilla: int) -> tuple[np
     oof, aucs = np.zeros(n), []
     for f in folds:
         modelo = RandomForestClassifier(n_estimators=n_arboles, n_jobs=-1, random_state=semilla, **params)
-        modelo.fit(f["Ztr"], f["ytr"])
-        pv = modelo.predict_proba(f["Zva"])[:, 1]
+        modelo.fit(f["z_tr"], f["ytr"])
+        pv = modelo.predict_proba(f["z_va"])[:, 1]
         oof[f["idx_va"]] = pv
         aucs.append(roc_auc_score(f["yva"], pv))
     return np.array(aucs), oof
@@ -260,8 +263,9 @@ def curva_calibracion(y: np.ndarray, probas: np.ndarray, ruta: Path) -> None:
     plt.close(fig)
 
 
-def promover_a_prod(cliente: MlflowClient, nombre_prod: str, modelo_uri: str, run_id: str, tags: dict) -> str:
-    """Registra una versión en el modelo `_prod` y le pone el alias `champion`, como hace la cátedra.
+def promover_a_prod(cliente: MlflowClient, nombre_prod: str, modelo_uri: str, run_id: str, tags: dict,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+                    con_alias: bool = True) -> str:
+    """Registra una versión en el modelo `_prod` y, si `con_alias`, le pone el alias `champion`, como hace la cátedra.
 
     Args:
         cliente: cliente de MLflow.
@@ -269,6 +273,7 @@ def promover_a_prod(cliente: MlflowClient, nombre_prod: str, modelo_uri: str, ru
         modelo_uri: dirección `models:/m-...` del modelo ya registrado como `_dev`.
         run_id: run que produjo el modelo.
         tags: etiquetas de la versión (hiperparámetros y métricas), como texto.
+        con_alias: si es False la versión queda registrada pero el champion vigente no cambia.
 
     Returns:
         Número de la versión creada.
@@ -278,15 +283,70 @@ def promover_a_prod(cliente: MlflowClient, nombre_prod: str, modelo_uri: str, ru
     except MlflowException:
         pass  # ya existía: solo se agrega una versión nueva
     version = cliente.create_model_version(name=nombre_prod, source=modelo_uri, run_id=run_id, tags=tags)
-    cliente.set_registered_model_alias(nombre_prod, "champion", version.version)
+    if con_alias:
+        cliente.set_registered_model_alias(nombre_prod, "champion", version.version)
     return version.version
 
 
-def main(argv=None) -> None:
-    """Busca los hiperparámetros del Random Forest con Optuna, registra cada intento y deja el mejor modelo como champion.
+def tags_del_champion(cliente: MlflowClient, nombre_prod: str) -> dict | None:
+    """Devuelve las etiquetas de la versión que hoy tiene el alias `champion`, o None si no hay champion.
 
     Args:
-        argv: argumentos de la línea de comandos; si es None se toman de `sys.argv`.
+        cliente: cliente de MLflow.
+        nombre_prod: nombre del modelo productivo en el registro.
+
+    Returns:
+        Etiquetas del champion vigente (texto), o None si el modelo o el alias no existen.
+    """
+    try:
+        return dict(cliente.get_model_version_by_alias(nombre_prod, "champion").tags)
+    except MlflowException:
+        return None
+
+
+def decidir_promocion(tags_champion: dict | None, test_auc: float | None, submuestreo: float,
+                      forzar: bool) -> tuple[bool, str]:
+    """Decide si el modelo nuevo reemplaza al champion vigente.
+
+    Reglas, en orden: con `forzar` siempre se promueve; si no hay champion se promueve; con submuestreo el modelo
+    se entrenó con menos datos y no es comparable, así que no se promueve; si falta el ROC-AUC en el test (del nuevo
+    o del vigente) no se puede comparar y no se promueve; y si se puede comparar, solo gana el que supera
+    estrictamente al vigente (en un empate se queda el champion).
+
+    Args:
+        tags_champion: etiquetas del champion vigente, o None si no hay.
+        test_auc: ROC-AUC del modelo nuevo en el test, o None si no se pudo medir.
+        submuestreo: fracción de pacientes con que se entrenó (1 es todo el train).
+        forzar: True si se pidió `--promover`.
+
+    Returns:
+        Tupla (promover, motivo), donde el motivo es una frase para el log y para la etiqueta de la versión.
+    """
+    if forzar:
+        return True, "promoción forzada con --promover"
+    if tags_champion is None:
+        return True, "no había champion"
+    if submuestreo < 1:
+        return False, "entrenado con submuestreo: no es comparable con el champion (usar --promover para forzar)"
+    vigente = tags_champion.get("test_roc_auc")
+    if test_auc is None or vigente is None:
+        return False, "falta el ROC-AUC en el test del nuevo o del champion: no se puede comparar"
+    # La etiqueta del champion se guardó redondeada a 4 decimales: se redondea también el nuevo para comparar lo mismo
+    # (sin esto, 0,67631 contra 0,6763 se tomaría como una mejora que en realidad es un empate).
+    nuevo, actual = round(test_auc, 4), round(float(vigente), 4)
+    if nuevo > actual:
+        return True, f"ROC-AUC en el test {nuevo:.4f} supera al champion ({actual:.4f})"
+    return False, f"ROC-AUC en el test {nuevo:.4f} no supera al champion ({actual:.4f})"
+
+
+def leer_argumentos(argv=None) -> argparse.Namespace:
+    """Lee y valida los argumentos de la línea de comandos.
+
+    Args:
+        argv: argumentos; si es None se toman de `sys.argv`.
+
+    Returns:
+        Los argumentos ya validados. Si alguno es inválido, el programa termina con un mensaje de uso.
     """
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--train", default=None,
@@ -299,15 +359,212 @@ def main(argv=None) -> None:
     ap.add_argument("--nombre-modelo", default="reingreso_diabetes_rf",
                     help="prefijo del nombre en el Model Registry; se crean <nombre>_dev y <nombre>_prod")
     ap.add_argument("--intentos", type=int, default=N_INTENTOS,
-                    help=f"evaluaciones de la búsqueda con Optuna (por defecto {N_INTENTOS}, como el TP con menos intentos)")
+                    help=f"evaluaciones de la búsqueda con Optuna (por defecto {N_INTENTOS}; el TP usó 60)")
     ap.add_argument("--submuestreo", type=float, default=1.0,
-                    help="fracción de los pacientes del train que se usa, mayor que 0 y hasta 1 (por defecto 1: todo el train)")
+                    help="fracción de los pacientes del train que se usa, mayor que 0 y hasta 1 (por defecto 1: todo)")
+    ap.add_argument("--promover", action="store_true",
+                    help="deja el modelo nuevo como champion aunque no supere al vigente; sin esta opción solo "
+                         "reemplaza al champion si lo supera en el test (y nunca con --submuestreo)")
     args = ap.parse_args(argv)
     if args.intentos < 1:
         ap.error("--intentos tiene que ser al menos 1")
     if not 0 < args.submuestreo <= 1:
         ap.error("--submuestreo tiene que ser mayor que 0 y no más de 1")
+    return args
 
+
+def cargar_train(ruta: str, submuestreo: float, objetivo: str, semilla: int) -> pd.DataFrame:
+    """Lee el train y, si se pidió, se queda con una fracción de los pacientes.
+
+    Args:
+        ruta: ruta local o `s3://` del Parquet de train.
+        submuestreo: fracción de pacientes a usar (1 es todo el train).
+        objetivo: nombre de la columna objetivo, para informar la tasa de reingresos.
+        semilla: semilla del sorteo de pacientes.
+
+    Returns:
+        Tabla de train lista para usar.
+    """
+    train = leer_parquet(ruta)
+    log.info("train: %d filas, %.2f %% reingresos", len(train), 100 * train[objetivo].mean())
+    if submuestreo < 1:
+        train = submuestrear_pacientes(train, submuestreo, semilla)
+        log.info("submuestreo %.2f de los pacientes: %d filas, %.2f %% reingresos", submuestreo, len(train),
+                 100 * train[objetivo].mean())
+    return train
+
+
+def buscar_hiperparametros(folds: list, id_experimento: str, n_intentos: int, n_arboles: int,
+                           semilla: int) -> tuple[optuna.Study, dict]:
+    """Corre la búsqueda con Optuna; cada intento queda como run anidado del run activo de MLflow.
+
+    Args:
+        folds: salida de `preparar_folds`.
+        id_experimento: id del experimento de MLflow donde se anidan los runs.
+        n_intentos: cantidad de evaluaciones.
+        n_arboles: árboles del Random Forest.
+        semilla: semilla del muestreador de Optuna y de los modelos.
+
+    Returns:
+        El estudio terminado y un diccionario con el mejor `auc`, su `desvio` y las probabilidades fuera de fold
+        (`oof`).
+    """
+    mejor = {"auc": -1.0}
+    estudio = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=semilla))
+
+    def objetivo_optuna(trial: optuna.Trial) -> float:
+        """Evalúa con validación cruzada la combinación que propone Optuna y la registra como run anidado.
+
+        Args:
+            trial: intento en curso del estudio de Optuna.
+
+        Returns:
+            ROC-AUC medio de los folds, que Optuna intenta maximizar.
+        """
+        params = sugerir(trial)
+        with mlflow.start_run(experiment_id=id_experimento, run_name=f"Trial: {trial.number}", nested=True):
+            t0 = time.perf_counter()
+            aucs, oof = evaluar(params, folds, n_arboles, semilla)
+            mlflow.log_params(params)
+            mlflow.log_metrics({"auc_media": aucs.mean(), "auc_desvio": aucs.std(ddof=1),
+                                "segundos": time.perf_counter() - t0})
+        log.info("intento %d/%d | AUC %.4f ± %.4f | %s", trial.number + 1, n_intentos, aucs.mean(),
+                 aucs.std(ddof=1), params)
+        if aucs.mean() > mejor["auc"]:
+            mejor.update(auc=float(aucs.mean()), desvio=float(aucs.std(ddof=1)), oof=oof)
+        return float(aucs.mean())
+
+    estudio.optimize(objetivo_optuna, n_trials=n_intentos, callbacks=[callback_campeon])
+    return estudio, mejor
+
+
+def registrar_metricas_cv(estudio: optuna.Study, mejor: dict, y: np.ndarray, umbral: float) -> None:
+    """Deja en el run activo la mejor combinación, sus métricas fuera de fold y la curva de calibración.
+
+    Args:
+        estudio: estudio de Optuna terminado.
+        mejor: resultado de `buscar_hiperparametros`.
+        y: reingreso real de cada fila del train.
+        umbral: umbral de decisión con que se miden recall y precisión.
+    """
+    mlflow.log_params({f"mejor_{k}": v for k, v in estudio.best_params.items()})
+    mlflow.log_metrics({"best_train_auc": estudio.best_value, "mejor_auc_desvio": mejor["desvio"],
+                        "oof_recall_umbral": recall_score(y, mejor["oof"] >= umbral),
+                        "oof_precision_umbral": precision_score(y, mejor["oof"] >= umbral, zero_division=0)})
+    with tempfile.TemporaryDirectory() as tmp:
+        png = Path(tmp) / "calibracion_oof.png"
+        curva_calibracion(y, mejor["oof"], png)
+        mlflow.log_artifact(str(png))
+
+
+def reentrenar(feat: dict, semilla: int, entradas: pd.DataFrame, y: np.ndarray, n_arboles: int,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+               params: dict) -> Pipeline:
+    """Reentrena con todo el train la mejor combinación y devuelve el pipeline completo.
+
+    El Pipeline junta preprocesador y modelo: quien sirva el modelo recibe las 18 variables (más `patient_nbr`, que el
+    preprocesador pide al final solo para agrupar) y no tiene que repetir pasos.
+
+    Args:
+        feat: contenido de configs/features.yaml.
+        semilla: semilla del preprocesador y del modelo.
+        entradas: columnas de entrada del train.
+        y: reingreso real de cada fila.
+        n_arboles: árboles del Random Forest.
+        params: mejor combinación de hiperparámetros.
+
+    Returns:
+        Pipeline ajustado con el preprocesador y el Random Forest.
+    """
+    prep = construir_preprocesador(feat, semilla)
+    matriz = prep.fit_transform(entradas, y)
+    rf = RandomForestClassifier(n_estimators=n_arboles, n_jobs=-1, random_state=semilla, **params).fit(matriz, y)
+    return Pipeline([("prep", prep), ("rf", rf)])
+
+
+def medir_en_test(modelo: Pipeline, ruta_test: str, feat: dict, objetivo: str, umbral: float) -> dict | None:
+    """Mide el modelo en el test y registra las métricas. El test solo se informa: no participa en la elección.
+
+    Args:
+        modelo: pipeline ya entrenado.
+        ruta_test: ruta local o `s3://` del Parquet de test.
+        feat: contenido de configs/features.yaml.
+        objetivo: nombre de la columna objetivo.
+        umbral: umbral de decisión.
+
+    Returns:
+        Las métricas del test, o None si no se pudo leer o medir (el error queda en el log y la versión registrada
+        lleva `test_evaluado=False`).
+    """
+    try:
+        test = leer_parquet(ruta_test)
+        probas = modelo.predict_proba(test[columnas_entrada(feat)])[:, 1]
+        y_test = test[objetivo].to_numpy()
+        metricas = {"test_roc_auc": roc_auc_score(y_test, probas), "test_f1_umbral": f1_score(y_test, probas >= umbral),
+                    "test_recall_umbral": recall_score(y_test, probas >= umbral),
+                    "test_precision_umbral": precision_score(y_test, probas >= umbral, zero_division=0)}
+    except (OSError, KeyError, ValueError) as error:  # sin test no hay comparación, pero el modelo se registra igual
+        log.error("NO se pudo evaluar en el test (%s): %s. El modelo se registra con test_evaluado=False; si ya "
+                  "había un champion, no lo reemplaza.", ruta_test, error)
+        return None
+    mlflow.log_metrics(metricas)
+    return metricas
+
+
+def resultado_del_registro(promover: bool) -> str:
+    """Frase para el log: si la versión registrada quedó como champion o el champion no cambió.
+
+    Args:
+        promover: True si quedó como champion.
+
+    Returns:
+        Texto breve con el alias o con la aclaración de que el champion no cambió.
+    """
+    return "con alias champion" if promover else "registrado SIN cambiar el champion"
+
+
+def registrar_modelo(modelo: Pipeline, entradas: pd.DataFrame, estudio: optuna.Study, args: argparse.Namespace,  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
+                     umbral: float, metricas_test: dict | None) -> str:
+    """Registra el modelo como `<nombre>_dev` y `<nombre>_prod`, y decide si queda como champion.
+
+    Args:
+        modelo: pipeline entrenado.
+        entradas: columnas de entrada del train (de ahí sale la muestra de la firma).
+        estudio: estudio de Optuna terminado.
+        args: argumentos de la corrida.
+        umbral: umbral de decisión, que queda como etiqueta de la versión.
+        metricas_test: métricas del test, o None si no se pudieron medir.
+
+    Returns:
+        Un texto con lo que pasó, listo para el log.
+    """
+    # cloudpickle porque el preprocesador usa clases propias (Winsorizador, etc.) que skops no admite.
+    # Cargar el modelo exige tener el paquete del proyecto instalado y confiar en el servidor de MLflow.
+    muestra = entradas.head(100)
+    info = mlflow.sklearn.log_model(name="model", sk_model=modelo,
+                                    signature=infer_signature(muestra, modelo.predict(muestra)),
+                                    serialization_format="cloudpickle",
+                                    registered_model_name=f"{args.nombre_modelo}_dev")
+    metricas_test = metricas_test or {}
+    cliente, nombre_prod = MlflowClient(), f"{args.nombre_modelo}_prod"
+    promover, motivo = decidir_promocion(tags_del_champion(cliente, nombre_prod), metricas_test.get("test_roc_auc"),
+                                         args.submuestreo, args.promover)
+    tags = {k: str(v) for k, v in {**modelo[-1].get_params(), "model": "RandomForestClassifier",
+                                   "umbral": round(umbral, 4), "best_train_auc": round(estudio.best_value, 4),
+                                   "submuestreo": args.submuestreo, "test_evaluado": bool(metricas_test),
+                                   "promovido": promover, "motivo_promocion": motivo,
+                                   **{k: round(v, 4) for k, v in metricas_test.items()}}.items()}
+    version = promover_a_prod(cliente, nombre_prod, info.model_uri, info.run_id, tags, con_alias=promover)
+    mlflow.set_tags({"promovido": str(promover), "motivo_promocion": motivo, "test_evaluado": str(bool(metricas_test))})
+    return f"modelo {nombre_prod} v{version} {resultado_del_registro(promover)} | {motivo}"
+
+
+def main(argv=None) -> None:  # pylint: disable=too-many-locals
+    """Busca los hiperparámetros del Random Forest con Optuna, registra cada intento y deja el mejor modelo registrado.
+
+    Args:
+        argv: argumentos de la línea de comandos; si es None se toman de `sys.argv`.
+    """
+    args = leer_argumentos(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     warnings.filterwarnings("ignore")
     optuna.logging.set_verbosity(optuna.logging.ERROR)
@@ -319,12 +576,7 @@ def main(argv=None) -> None:
 
     ruta_train = args.train or str(config.ruta(base, "datos_procesados") / "train.parquet")
     ruta_test = args.test or ruta_train.replace("train.parquet", "test.parquet")
-    train = leer_parquet(ruta_train)
-    log.info("train: %d filas, %.2f %% reingresos", len(train), 100 * train[objetivo].mean())
-    if args.submuestreo < 1:
-        train = submuestrear_pacientes(train, args.submuestreo, semilla)
-        log.info("submuestreo %.2f de los pacientes: %d filas, %.2f %% reingresos", args.submuestreo, len(train),
-                 100 * train[objetivo].mean())
+    train = cargar_train(ruta_train, args.submuestreo, objetivo, semilla)
 
     uri = args.tracking_uri or os.environ.get("MLFLOW_TRACKING_URI") or TRACKING_POR_DEFECTO
     mlflow.set_tracking_uri(uri)
@@ -332,10 +584,7 @@ def main(argv=None) -> None:
     log.info("MLflow: %s | experimento %s (id %s)", uri, args.experimento, id_experimento)
 
     folds = preparar_folds(train, objetivo, feat, semilla, N_FOLDS)
-    X, y = train[columnas_entrada(feat)], train[objetivo].to_numpy()
-    mejor = {"auc": -1.0}
-
-    estudio = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=semilla))
+    entradas, y = train[columnas_entrada(feat)], train[objetivo].to_numpy()
 
     nombre_padre = "best_hyperparam_" + datetime.datetime.today().strftime("%Y/%m/%d-%H:%M:%S")
     with mlflow.start_run(experiment_id=id_experimento, run_name=nombre_padre) as padre:
@@ -344,74 +593,12 @@ def main(argv=None) -> None:
         mlflow.set_tags({"project": "Readmision Diabetes", "optimizer_engine": "optuna",
                          "model_family": "sklearn", "feature_set_version": 1})
 
-        def objetivo_optuna(trial: optuna.Trial) -> float:
-            """Evalúa con validación cruzada la combinación que propone Optuna y la registra como run anidado.
-
-            Args:
-                trial: intento en curso del estudio de Optuna.
-
-            Returns:
-                ROC-AUC medio de los folds, que Optuna intenta maximizar.
-            """
-            params = sugerir(trial)
-            with mlflow.start_run(experiment_id=id_experimento, run_name=f"Trial: {trial.number}", nested=True):
-                t0 = time.perf_counter()
-                aucs, oof = evaluar(params, folds, n_arboles, semilla)
-                mlflow.log_params(params)
-                mlflow.log_metrics({"auc_media": aucs.mean(), "auc_desvio": aucs.std(ddof=1),
-                                    "segundos": time.perf_counter() - t0})
-            log.info("intento %d/%d | AUC %.4f ± %.4f | %s", trial.number + 1, args.intentos, aucs.mean(),
-                     aucs.std(ddof=1), params)
-            if aucs.mean() > mejor["auc"]:
-                mejor.update(auc=float(aucs.mean()), desvio=float(aucs.std(ddof=1)), oof=oof)
-            return float(aucs.mean())
-
-        estudio.optimize(objetivo_optuna, n_trials=args.intentos, callbacks=[callback_campeon])
-
-        # Mejor combinación: métricas fuera de fold, reentrenamiento con todo el train y registro.
-        p = estudio.best_params
-        mlflow.log_params({f"mejor_{k}": v for k, v in p.items()})
-        mlflow.log_metrics({"best_train_auc": estudio.best_value, "mejor_auc_desvio": mejor["desvio"],
-                            "oof_recall_umbral": recall_score(y, mejor["oof"] >= umbral),
-                            "oof_precision_umbral": precision_score(y, mejor["oof"] >= umbral, zero_division=0)})
-        with tempfile.TemporaryDirectory() as tmp:
-            png = Path(tmp) / "calibracion_oof.png"
-            curva_calibracion(y, mejor["oof"], png)
-            mlflow.log_artifact(str(png))
-
-        prep = construir_preprocesador(feat, semilla)
-        Z = prep.fit_transform(X, y)
-        rf = RandomForestClassifier(n_estimators=n_arboles, n_jobs=-1, random_state=semilla, **p).fit(Z, y)
-        # El Pipeline junta preprocesador y modelo: quien sirva el modelo recibe las 18 variables (más
-        # `patient_nbr`, que el preprocesador pide al final solo para agrupar) y no tiene que repetir pasos.
-        modelo = Pipeline([("prep", prep), ("rf", rf)])
-
-        # Test: solo se informa, la elección de hiperparámetros ya terminó (nada de filtración de datos).
-        metricas_test = {}
-        try:
-            test = leer_parquet(ruta_test)
-            pt = modelo.predict_proba(test[columnas_entrada(feat)])[:, 1]
-            yt = test[objetivo].to_numpy()
-            metricas_test = {"test_roc_auc": roc_auc_score(yt, pt), "test_f1_umbral": f1_score(yt, pt >= umbral),
-                             "test_recall_umbral": recall_score(yt, pt >= umbral),
-                             "test_precision_umbral": precision_score(yt, pt >= umbral, zero_division=0)}
-            mlflow.log_metrics(metricas_test)
-        except Exception as error:  # el test es informativo: si no está, el registro del modelo sigue
-            log.warning("no se pudo evaluar en el test (%s): %s", ruta_test, error)
-
-        # cloudpickle porque el preprocesador usa clases propias (Winsorizador, etc.) que skops no admite.
-        # Cargar el modelo exige tener el paquete del proyecto instalado y confiar en el servidor de MLflow.
-        muestra = X.head(100)
-        info = mlflow.sklearn.log_model(name="model", sk_model=modelo, signature=infer_signature(muestra, modelo.predict(muestra)),
-                                        serialization_format="cloudpickle",
-                                        registered_model_name=f"{args.nombre_modelo}_dev")
-
-        tags = {k: str(v) for k, v in {**modelo[-1].get_params(), "model": "RandomForestClassifier",
-                                       "umbral": umbral, "best_train_auc": round(estudio.best_value, 4),
-                                       **{k: round(v, 4) for k, v in metricas_test.items()}}.items()}
-        version = promover_a_prod(MlflowClient(), f"{args.nombre_modelo}_prod", info.model_uri, info.run_id, tags)
-        log.info("modelo %s_prod v%s con alias champion | AUC fuera de fold %.4f | run %s", args.nombre_modelo,
-                 version, estudio.best_value, padre.info.run_id)
+        estudio, mejor = buscar_hiperparametros(folds, id_experimento, args.intentos, n_arboles, semilla)
+        registrar_metricas_cv(estudio, mejor, y, umbral)
+        modelo = reentrenar(feat, semilla, entradas, y, n_arboles, estudio.best_params)
+        metricas_test = medir_en_test(modelo, ruta_test, feat, objetivo, umbral)
+        resultado = registrar_modelo(modelo, entradas, estudio, args, umbral, metricas_test)
+        log.info("%s | AUC fuera de fold %.4f | run %s", resultado, estudio.best_value, padre.info.run_id)
 
 
 if __name__ == "__main__":

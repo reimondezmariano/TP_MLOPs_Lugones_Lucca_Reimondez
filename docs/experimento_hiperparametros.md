@@ -53,7 +53,7 @@ de fold (umbral)   (artefacto PNG)
 
 ## Cómo correrlo
 
-Con el entorno de `requirements-experimentos.txt` (versiones de la cátedra, Python 3.13) y el stack levantado
+Con el entorno de `requirements-experimentos.txt` (versiones de la cátedra, Python 3.12 o 3.13) y el stack levantado
 (`docker compose --profile all up`), con las variables del `.env` exportadas en la terminal:
 
 ```bash
@@ -77,8 +77,17 @@ python experiments/hyperparam_search.py --tracking-uri sqlite:///mlflow_local.db
 | `--tracking-uri` | `MLFLOW_TRACKING_URI` o `http://localhost:5001` | Servidor de MLflow. |
 | `--intentos` | 30 | Cantidad de evaluaciones de la búsqueda con Optuna. |
 | `--submuestreo` | 1 | Fracción de los pacientes del train que se usa, entre 0 y 1. Con 1 se usa todo el train. |
+| `--promover` | apagado | Deja el modelo nuevo como `champion` aunque no supere al vigente. |
 | `--experimento` | `reingreso_diabetes` | Nombre del experimento. |
 | `--nombre-modelo` | `reingreso_diabetes_rf` | Prefijo en el registro: se crean `<nombre>_dev` y `<nombre>_prod`. |
+
+**Cuándo queda como champion.** El modelo nuevo siempre se registra como una versión de `<nombre>_prod`, pero solo recibe el
+alias `champion` si no había champion o si supera al vigente en el ROC-AUC del test (en un empate se queda el vigente). Con
+`--submuestreo` nunca lo recibe, porque se entrenó con menos datos y no es comparable; para forzarlo hay que usar `--promover`.
+Cada versión guarda en sus etiquetas `promovido` y `motivo_promocion`, y el log dice qué pasó. Si el test no se puede leer, el
+script lo informa como error y la versión queda con `test_evaluado=False` (no reemplaza a un champion existente). Así una corrida
+corta no reemplaza sin querer al champion que sirve la API. La primera corrida, con el registro vacío, sigue dejando el champion
+como antes.
 
 **Corrida corta.** Para probar el flujo completo sin esperar los 4 minutos, o en una máquina con pocos núcleos:
 

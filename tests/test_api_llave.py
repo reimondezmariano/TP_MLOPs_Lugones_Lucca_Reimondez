@@ -57,7 +57,8 @@ def test_predict_con_la_llave_correcta(cliente):
     assert respuesta.json()["clase"] == 1
 
 
-@pytest.mark.parametrize("encabezados", [{}, {"X-API-Key": "otra"}, {"X-API-Key": ""}])
+@pytest.mark.parametrize("encabezados", [{}, {"X-API-Key": "otra"}, {"X-API-Key": ""},
+                                         {"X-API-Key": "ñandú".encode()}])
 def test_predict_sin_llave_o_con_una_incorrecta_devuelve_401(cliente, encabezados):
     respuesta = cliente.post("/predict", json=api.EJEMPLO, headers=encabezados)
 

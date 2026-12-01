@@ -238,7 +238,8 @@ def verificar_llave(llave: str | None = Security(ENCABEZADO_LLAVE)) -> None:
     if not esperada:
         return
     # compare_digest tarda lo mismo acierte o no, así no se puede adivinar la llave por el tiempo.
-    if llave is None or not secrets.compare_digest(llave, esperada):
+    # Se compara en bytes: con texto, una llave con caracteres no ASCII (ñ, tildes) daría error 500.
+    if llave is None or not secrets.compare_digest(llave.encode(), esperada.encode()):
         raise HTTPException(status_code=401, headers={"WWW-Authenticate": "API-Key"}, detail=(
             "Falta la llave de acceso o no es válida. Mandala en el encabezado X-API-Key."))
 

@@ -1,8 +1,8 @@
 # Se construye desde la raíz del repo (ver docker-compose.yaml) para poder copiar
 # el paquete readmission y configs/, que hacen falta para cargar el modelo.
-# Python 3.13, la misma versión con que se entrena: el modelo se guarda con
-# cloudpickle y puede no cargar con otra versión.
-FROM python:3.13-slim
+# Python 3.12, la misma versión que la imagen de Airflow, donde corre el
+# reentrenamiento: el modelo se guarda con cloudpickle y puede no cargar con otra versión.
+FROM python:3.12-slim
 
 WORKDIR /app
 

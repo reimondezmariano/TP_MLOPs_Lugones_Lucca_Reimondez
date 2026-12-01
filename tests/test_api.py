@@ -17,12 +17,20 @@ import pytest
 
 RAIZ = Path(__file__).resolve().parents[1]
 
-# MinIO y MLflow apuntan a un puerto cerrado: falla enseguida, sin esperar a la red.
-os.environ["DATA_INFO_PATH"] = "s3://data/data_info/data.json"
-os.environ["AWS_ENDPOINT_URL_S3"] = "http://127.0.0.1:1"
-os.environ["AWS_ACCESS_KEY_ID"] = "test"
-os.environ["AWS_SECRET_ACCESS_KEY"] = "test"
-os.environ["MLFLOW_TRACKING_URI"] = "http://127.0.0.1:1"
+# MLflow en un puerto cerrado: falla enseguida, sin esperar a la red.
+MLFLOW_CAIDO = "http://127.0.0.1:1"
+
+# Al importarse, la API lee el data.json de MinIO. Se apunta a un puerto cerrado para que
+# valide con configs/features.yaml, y después se devuelven las variables como estaban,
+# así no afectan a otras pruebas ni dependen de lo que haya exportado quien las corre.
+_ENTORNO_DE_PRUEBA = {
+    "DATA_INFO_PATH": "s3://data/data_info/data.json",
+    "AWS_ENDPOINT_URL_S3": "http://127.0.0.1:1",
+    "AWS_ACCESS_KEY_ID": "test",
+    "AWS_SECRET_ACCESS_KEY": "test",
+}
+_ENTORNO_ANTERIOR = {clave: os.environ.get(clave) for clave in _ENTORNO_DE_PRUEBA}
+os.environ.update(_ENTORNO_DE_PRUEBA)
 
 sys.path.insert(0, str(RAIZ / "src"))
 sys.path.insert(0, str(RAIZ / "dockerfiles" / "fastapi"))
@@ -30,6 +38,14 @@ sys.path.insert(0, str(RAIZ / "dockerfiles" / "fastapi"))
 from fastapi.testclient import TestClient  # noqa: E402
 
 import app as api  # noqa: E402
+
+# Solo se devuelven las variables de arriba: las que fija la API al importarse (sin
+# reintentos largos contra MLflow) tienen que quedar.
+for clave, valor in _ENTORNO_ANTERIOR.items():
+    if valor is None:
+        os.environ.pop(clave, None)
+    else:
+        os.environ[clave] = valor
 
 
 class ModeloFalso:
@@ -78,6 +94,12 @@ def test_predice_un_paciente_valido(cliente, paciente):
         "umbral": 0.14,
         "version_modelo": "reingreso_diabetes_rf_prod v3",
     }
+
+
+def test_probabilidad_redondeada_a_cuatro_decimales(cliente, paciente):
+    cargar_champion_falso(probabilidad=0.123456)
+
+    assert cliente.post("/predict", json=paciente).json()["probabilidad"] == 0.1235
 
 
 def test_clase_cero_debajo_del_umbral(cliente, paciente):
@@ -168,15 +190,21 @@ def test_estado_con_modelo_cargado(cliente):
 
 
 def test_sin_mlflow_predict_devuelve_503_y_la_api_sigue_arriba(monkeypatch, paciente):
-    # Sin modelo cargado y con MLflow en un puerto cerrado: se usa la carga real.
+    # Sin modelo cargado y con MLflow en un puerto cerrado: se usa la carga real. La dirección
+    # se fija acá y se devuelve al terminar, porque otras pruebas pueden haber dejado otra.
+    anterior = api.mlflow.get_tracking_uri()
+    api.mlflow.set_tracking_uri(MLFLOW_CAIDO)
     monkeypatch.setattr(api.champion, "modelo", None)
     monkeypatch.setattr(api.champion, "version", None)
     monkeypatch.setattr(api.champion, "umbral", None)
     monkeypatch.setattr(api.champion, "ultimo_control", float("-inf"))
 
-    with TestClient(api.app) as c:
-        respuesta = c.post("/predict", json=paciente)
-        estado = c.get("/")
+    try:
+        with TestClient(api.app) as c:
+            respuesta = c.post("/predict", json=paciente)
+            estado = c.get("/")
+    finally:
+        api.mlflow.set_tracking_uri(anterior)
 
     assert respuesta.status_code == 503
     assert "MLflow" in respuesta.json()["detail"]

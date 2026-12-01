@@ -128,10 +128,10 @@ El DAG `check_virtualenv` comprueba que todo esté bien configurado antes de cor
 La búsqueda de hiperparámetros del Random Forest es un script, `experiments/hyperparam_search.py`. Parte de los datos que dejó el DAG
 `etl_diabetes` en `s3://data/processed/` y necesita el stack levantado.
 
-Entorno local para correrlo (Python 3.13, con las versiones de la cátedra):
+Entorno local para correrlo (Python 3.12, la misma versión de la imagen de Airflow, con las versiones de la cátedra):
 
 ```bash
-uv venv --python 3.13 .venv
+uv venv --python 3.12 .venv
 source .venv/bin/activate
 uv pip install -r requirements-experimentos.txt
 ```

@@ -2,7 +2,7 @@
 
 Pipeline de reingreso hospitalario temprano (menos de 30 dias) en pacientes
 diabeticos. Descarga los datos originales desde UCI, los limpia y arma las
-variables nuevas siguiendo la Parte 1 de la notebook de analisis del grupo, que quedo
+variables nuevas siguiendo la Parte 1 de la notebook del TP de Aprendizaje de Maquina, que quedo
 fuera del repositorio porque el pipeline no la usa.
 """
 

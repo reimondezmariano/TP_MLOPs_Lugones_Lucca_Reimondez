@@ -49,8 +49,11 @@ que da la API del grupo (probado con 300 encuentros al azar y con los datos que 
   variables son enteros o categorías, sin ningún decimal, así que el redondeo del flujo y de la notebook (`round(x, 2)`, que solo
   actúa sobre decimales) no cambia ninguna clave. Usar un id (`encounter_id`) sería más seguro, pero hoy el DAG `etl_diabetes` no lo
   conserva en `train.parquet` ni en `test.parquet`: habría que pedirle a Florencia que lo agregue al test del ETL.
-- **El valor por defecto de la notebook** (`no reingresa`) es lo que devuelve si la entrada no está en Valkey. Si el redondeo de
-  la notebook no coincide con el del flujo, todas las consultas devuelven el valor por defecto sin avisar.
+- **Las entradas que no están en Valkey** las responde la regla basal (`readmission.baseline.ReglaBasal`, que solo mira las
+  internaciones previas del paciente), ajustada en la notebook con `s3://data/processed/train.parquet`. Es una respuesta peor que
+  la del champion (0,603 de ROC-AUC en el test contra 0,677), pero siempre contesta; no hay que presentarla como predicción del
+  modelo. Antes la notebook devolvía siempre `no reingresa`. Si la clave de la notebook no coincide con la del flujo, todas las
+  consultas caen en la regla basal sin avisar.
 - **Las categóricas hay que leerlas como texto.** El modelo se entrenó con las categóricas como texto, pero pandas lee como
   número cualquier columna del CSV cuyos valores parezcan números (por ejemplo `number_emergency_disc` en un lote sin ningún
   «3 o mas»), y con números el modelo no reconoce las categorías: da otras probabilidades y no avisa. Con datos que traían
@@ -70,5 +73,5 @@ que da la API del grupo (probado con 300 encuentros al azar y con los datos que 
 - **Verificado (1/12/2026, Python 3.12, stack del proyecto con el main de ese día):** `exportar_champion.py --subir` carga los
   cuatro archivos al bucket `batch`; el flujo corre completo en unos 7 segundos y deja 30.180 claves en la base 1 de Valkey (la 0
   queda para Celery); la predicción guardada coincide con la de la API (con su llave `X-API-Key`) en 300 de 300 encuentros al azar,
-  50 de ellos con `NULL`; la notebook se ejecutó y consultó 200 entradas. `tests/test_batch_lote.py` (6 tests) y Pylint 10/10.
+  50 de ellos con `NULL`; la notebook se ejecutó, consultó 200 entradas y, con una entrada que el lote no cubre, la regla basal respondió «no reingresa» con 0 internaciones previas y «reingresa en 30 dias» con 3 o más. `tests/test_batch_lote.py` (8 tests) y Pylint 10/10.
 - **No verificado:** el flujo no se probó con otra versión de Python ni fuera del stack del proyecto.

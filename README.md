@@ -97,10 +97,19 @@ flowchart LR
 
    Las credenciales están en el archivo `.env`.
 
-6. Opcional: crear el entorno local para correr los scripts por fuera de Docker.
+6. Opcional: crear el entorno local para correr los scripts y los tests por fuera de Docker. Usa Python 3.12, la misma versión que Airflow y la API, para que un modelo entrenado afuera de Docker cargue igual adentro.
 
    ```bash
-   uv sync
+   uv venv --python 3.12 .venv
+   source .venv/bin/activate
+   uv pip install -r requirements-experimentos.txt
+   ```
+
+   Para los tests del paquete y de la API:
+
+   ```bash
+   uv pip install -r requirements-tests.txt
+   python -m pytest tests/ -v
    ```
 
 Para detener los servicios:
@@ -161,16 +170,16 @@ Airflow crea estos entornos con `uv`. El `docker-compose.yaml` define `UV_CACHE_
 ## Estructura del repositorio
 
 ```
-airflow/dags/               DAGs: etl_diabetes, retrain_model
+airflow/dags/               DAGs: check_virtualenv y etl_diabetes
 airflow/secrets/            variables.yaml y connections.yaml
-batch/                      predicción por lotes con Metaflow y consulta en Valkey
+configs/                    configuración de los datos, las variables y el modelo
+src/readmission/            paquete con el preprocesador y la regla basal
 experiments/                búsqueda de hiperparámetros
-dockerfiles/                imágenes de Airflow, MLflow, Postgres y FastAPI
-dockerfiles/fastapi/files/  copia de respaldo del modelo y de data.json
+dockerfiles/                imágenes de Airflow, MLflow, Postgres y FastAPI (la API está en dockerfiles/fastapi/app.py)
 frontend/                   app de Streamlit
-tests/                      pruebas
-docs/                       avance y diagramas
-data/                       copia de respaldo de diabetic_data.csv
+tests/                      tests del paquete y de la API
+docs/                       avance, contrato de la API y guía del experimento
+notebook_example/           notebook de ejemplo del repositorio base
 ```
 
 ## Sistemas en los que se probó

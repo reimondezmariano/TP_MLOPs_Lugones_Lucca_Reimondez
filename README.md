@@ -201,6 +201,14 @@ El frontend en Streamlit está en `localhost:8501`. Arma un formulario con las 1
 
 Necesita que haya corrido el ETL, por `data.json`, y que exista un modelo con el alias `champion` en MLflow. Si la API no tiene modelo, lo avisa en pantalla. Para probar el formulario sin modelo, se puede poner `MODO_SIMULADO=1` en el `.env`: responde con la regla basal de internaciones previas, sin llamar a la API.
 
+Así se ve el formulario, con los valores que toma por defecto de `data.json`:
+
+![Formulario del frontend](docs/img/frontend_formulario.png)
+
+Con esos valores el modelo da una probabilidad de 7%, por debajo del umbral. Si se cambia solo "Internaciones en el año previo" a "3 o mas", la variable que usa la regla basal, la probabilidad sube a 19% y el paciente pasa a "Reingreso probable":
+
+![Resultado de dos predicciones](docs/img/frontend_prediccion.png)
+
 ## Configuración
 
 ### Variables y conexiones de Airflow

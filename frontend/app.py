@@ -4,8 +4,9 @@ Arma un formulario con las 18 variables de entrada del modelo a partir del
 data.json que deja el DAG etl_diabetes en MinIO, envia el paciente a la API
 (POST /predict) y muestra la probabilidad de reingreso, la clase y el umbral.
 
-Mientras la API no este lista, MODO_SIMULADO=1 devuelve una respuesta de
-prueba armada con la regla basal (internaciones previas), sin llamar a la API.
+Con MODO_SIMULADO=1 devuelve una respuesta de prueba armada con la regla basal
+(internaciones previas), sin llamar a la API. Sirve para probar el formulario
+cuando la API o el modelo no estan disponibles.
 """
 
 import json
@@ -128,6 +129,12 @@ if enviado:
         except requests.exceptions.RequestException:
             st.error(f"La API no responde en {API_URL}. Revisá que el contenedor "
                      "fastapi esté levantado.")
+            st.stop()
+        if respuesta.status_code == 503:
+            st.error("La API está levantada pero todavía no tiene un modelo para responder. "
+                     "Hace falta un modelo con el alias champion en MLflow, que deja el "
+                     "entrenamiento. Detalle de la API:")
+            st.caption(respuesta.json().get("detail", respuesta.text))
             st.stop()
         if respuesta.status_code == 422:
             st.error("La API rechazó algunos datos:")

@@ -252,8 +252,8 @@ services:
       - AWS_ENDPOINT_URL_S3=http://s3:9000
       - API_URL=http://fastapi:8800
       - DATA_INFO_PATH=s3://data/data_info/data.json
-      # 1 mientras la API no tenga /predict: responde con la regla basal sin llamar a la API.
-      - MODO_SIMULADO=${MODO_SIMULADO:-1}
+      # 0: consulta la API. Con MODO_SIMULADO=1 en el .env responde con la regla basal sin llamar a la API.
+      - MODO_SIMULADO=${MODO_SIMULADO:-0}
     command: >
       streamlit run app.py
       --server.port 8501

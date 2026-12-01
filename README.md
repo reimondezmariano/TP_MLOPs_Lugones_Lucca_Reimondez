@@ -123,6 +123,39 @@ El DAG `check_virtualenv` comprueba que todo esté bien configurado antes de cor
 2. Ejecutarlo con el botón **Trigger**.
 3. Si las tres tareas terminan en verde, el entorno está listo.
 
+## Entrenar el modelo
+
+La búsqueda de hiperparámetros del Random Forest es un script, `experiments/hyperparam_search.py`. Parte de los datos que dejó el DAG
+`etl_diabetes` en `s3://data/processed/` y necesita el stack levantado.
+
+Entorno local para correrlo (Python 3.12, la misma versión de la imagen de Airflow, con las versiones de la cátedra):
+
+```bash
+uv venv --python 3.12 .venv
+source .venv/bin/activate
+uv pip install -r requirements-experimentos.txt
+```
+
+Variables de entorno y ejecución:
+
+```bash
+export AWS_ACCESS_KEY_ID=minio AWS_SECRET_ACCESS_KEY=minio123 MLFLOW_S3_ENDPOINT_URL=http://localhost:9000
+export MLFLOW_TRACKING_URI=http://localhost:5001
+
+python experiments/hyperparam_search.py --train s3://data/processed/train.parquet                 # unos 4 minutos
+python experiments/hyperparam_search.py --train s3://data/processed/train.parquet --intentos 10 --submuestreo 0.5   # corrida corta
+```
+
+Hace 30 intentos con Optuna y validación cruzada de 5 folds agrupados por paciente, registra cada intento en MLflow y deja el mejor
+modelo en el registro como `reingreso_diabetes_rf_prod`, con el umbral de decisión como etiqueta (`umbral`). Con los datos del TP da
+un ROC-AUC de 0,6806 en validación cruzada y de 0,6774 en el test.
+
+El modelo nuevo siempre queda registrado, pero solo recibe el alias `champion` (el que sirve la API) si no había champion o si supera
+al vigente en el test. Con `--submuestreo` nunca lo recibe, porque se entrena con menos datos; para forzarlo está `--promover`. Todas las
+opciones están en [docs/experimento_hiperparametros.md](docs/experimento_hiperparametros.md).
+
+Las pruebas de la búsqueda se corren con `python -m pytest tests/test_hyperparam_search.py -v`.
+
 ## Configuración
 
 ### Variables y conexiones de Airflow

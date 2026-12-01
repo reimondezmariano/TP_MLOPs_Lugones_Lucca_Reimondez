@@ -16,8 +16,9 @@ RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ / "src"))
 sys.path.insert(0, str(RAIZ / "batch" / "metaflow"))
 
-from lote import clave_de_fila, leer_lote, tipos_de_lectura  # noqa: E402
+from lote import ETIQUETAS, clave_de_fila, etiqueta_basal, leer_lote, tipos_de_lectura  # noqa: E402
 from readmission import config  # noqa: E402
+from readmission.baseline import ReglaBasal  # noqa: E402
 from readmission.preprocess import columnas_entrada  # noqa: E402
 
 
@@ -68,3 +69,26 @@ def test_la_clave_redondea_solo_los_decimales():
 
 def test_la_clave_es_la_misma_para_el_texto_y_el_entero():
     assert clave_de_fila(["7", "0"]) == clave_de_fila([7, 0])
+
+
+@pytest.fixture(name="regla")
+def fixture_regla():
+    """Regla ajustada con datos armados a mano: reingresan los de 2 o más internaciones previas."""
+    niveles = ["0", "0", "0", "1", "1", "2", "2", "3 o mas", "3 o mas", "0"]
+    entrenamiento = pd.DataFrame({"number_inpatient_disc": niveles})
+    return ReglaBasal().fit(entrenamiento, [0, 0, 0, 0, 0, 1, 1, 1, 1, 0])
+
+
+def test_la_regla_basal_da_las_mismas_etiquetas_que_el_flujo(regla):
+    columnas = ["time_in_hospital", "number_inpatient_disc"]
+
+    assert etiqueta_basal(regla, [3, "0"], columnas) == "no reingresa"
+    assert etiqueta_basal(regla, [3, "3 o mas"], columnas) == "reingresa en 30 dias"
+    assert set(ETIQUETAS.values()) == {"no reingresa", "reingresa en 30 dias"}
+
+
+def test_la_regla_basal_usa_el_corte_aprendido_en_el_entrenamiento(regla):
+    columnas = ["time_in_hospital", "number_inpatient_disc"]
+
+    assert etiqueta_basal(regla, [3, "1"], columnas) == "no reingresa"
+    assert etiqueta_basal(regla, [3, "2"], columnas) == "reingresa en 30 dias"

@@ -58,3 +58,24 @@ def clave_de_fila(valores) -> str:
     """
     texto = " ".join(str(round(x, 2) if isinstance(x, float) else x) for x in valores)
     return hashlib.sha256(texto.encode()).hexdigest()
+
+
+ETIQUETAS = {0: "no reingresa", 1: "reingresa en 30 dias"}
+
+
+def etiqueta_basal(regla, valores, columnas: list) -> str:
+    """Predicción de la regla basal para una entrada que no está en Valkey.
+
+    La regla basal (`readmission.baseline.ReglaBasal`) solo mira las internaciones previas del paciente: es una
+    respuesta barata y peor que la del champion, para una entrada que el lote no cubrió.
+
+    Args:
+        regla: `ReglaBasal` ya ajustada con el conjunto de entrenamiento.
+        valores: valores de la entrada, en el orden de `columnas`.
+        columnas: nombres de las columnas de la entrada.
+
+    Returns:
+        `"no reingresa"` o `"reingresa en 30 dias"`, las mismas etiquetas que guarda el flujo.
+    """
+    entrada = pd.DataFrame([list(valores)], columns=columnas)
+    return ETIQUETAS[int(regla.predict(entrada)[0])]

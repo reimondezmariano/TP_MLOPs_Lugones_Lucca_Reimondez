@@ -51,7 +51,7 @@ Problemas encontrados y cómo se resolvieron:
 
 | Entregable | Qué es | Estado |
 |---|---|---|
-| Notebook final `TP_FINAL_OAA.ipynb` | El TP de Aprendizaje de Máquina convertido en una sola notebook, con los resultados de la carrera de hiperparámetros guardados | En `notebooks/TP_FINAL_OAA/`, mergeado |
+| Notebook final `TP_FINAL_OAA.ipynb` | El TP de Aprendizaje de Máquina convertido en una sola notebook, con los resultados de la carrera de hiperparámetros guardados | Se sacó del repositorio después de la entrega parcial: el pipeline no la usa y con el CSV y los `.pkl` pesaba 23 MB. Sus resultados quedaron en `configs/model.yaml` y se reproducen con el DAG de ETL y `experiments/hyperparam_search.py` |
 | `experiments/hyperparam_search.py` | Búsqueda de hiperparámetros del Random Forest con Optuna y MLflow; deja registrado el modelo `champion` | Mergeado |
 | `configs/model.yaml` | Hiperparámetros del Random Forest y umbral de decisión | Mergeado |
 | `docs/experimento_hiperparametros.md` | Guía del experimento, con diagrama de bloques y cómo correrlo | Mergeado |
@@ -62,7 +62,7 @@ El modelo es el del TP de Aprendizaje de Máquina: predice, con la información 
 
 - **Split:** `GroupShuffleSplit` agrupado por `patient_nbr` (30 % de test, semilla 42), después de quitar los 3 encuentros con género «Unknown/Invalid»: 71.583 encuentros de train y 30.180 de test. Un mismo paciente nunca queda en los dos conjuntos. El DAG de ETL reproduce exactamente estas cifras.
 - **Variables:** las 18 variables finales del TP. `patient_nbr` aparece en dos roles: como identificador sirve para agrupar (el split, los folds de la validación cruzada y los folds internos del target encoding), y como base de `patient_nbr_ordinal`, la cantidad de encuentros previos del paciente, que es una de las 18 variables y sí es una entrada real.
-- **Notebook:** corre de arriba abajo. La carrera de hiperparámetros (grilla, búsqueda aleatoria y Optuna, con 30 evaluaciones por mecanismo y un Random Forest de 300 árboles) tarda unos 40 minutos; por eso se guardan sus resultados en `artefactos_ml/` y la notebook los reutiliza si los encuentra: con ellos corre en unos 4 minutos. Si alguien cambia la cantidad de evaluaciones o de árboles, hay que borrar esos tres archivos `.pkl`.
+- **Notebook:** corría de arriba abajo. La carrera de hiperparámetros (grilla, búsqueda aleatoria y Optuna, con 30 evaluaciones por mecanismo y un Random Forest de 300 árboles) tardaba unos 40 minutos, y por eso guardaba sus resultados en `artefactos_ml/`. Ni la notebook ni esos archivos ni el CSV están ya en el repositorio (los usaba solo la notebook): lo que importa de ella, los hiperparámetros y los umbrales ganadores, está en `configs/model.yaml`.
 
 #### Búsqueda de hiperparámetros
 
@@ -107,7 +107,7 @@ Esto define la parte de la API para la final:
 - Carga `models:/reingreso_diabetes_rf_prod@champion` desde MLflow.
 - Lee el umbral de la etiqueta `umbral` de esa versión y lo convierte con `float()`.
 - Recibe las 18 variables, validadas según `data.json`. El modelo espera además `patient_nbr` como última columna: solo sirve para agrupar durante el entrenamiento, al predecir no cambia el resultado, y la API la completa con un valor de relleno (0) sin pedírsela al usuario.
-- La imagen de FastAPI tiene que incluir el paquete `readmission` y usar la misma versión de Python con que se entrenó el modelo. Hoy los scripts usan Python 3.13 y la imagen 3.12, así que hay que alinearlas.
+- La imagen de FastAPI tiene que incluir el paquete `readmission` y usar la misma versión de Python con que se entrenó el modelo. Los scripts de `experiments/` funcionan con Python 3.12 y 3.13; la imagen tiene que usar la misma versión que el entorno donde se entrena.
 
 ## Lo que falta y cómo seguimos
 
@@ -121,4 +121,4 @@ Esto define la parte de la API para la final:
 
 - Ubuntu en WSL2 (Windows), Docker Desktop.
 - macOS, Docker Desktop: el ETL, el paquete `readmission` y la infraestructura.
-- Python 3.13 con las versiones de la cátedra (MLflow 3.16.1, scikit-learn 1.9.1, Optuna 5.0.0, awswrangler 3.17.1) para los scripts de `experiments/`.
+- Python 3.13 (y, con posterioridad a la entrega, también 3.12) con las versiones de la cátedra (MLflow 3.16.1, scikit-learn 1.9.1, Optuna 5.0.0, awswrangler 3.17.1) para los scripts de `experiments/`.

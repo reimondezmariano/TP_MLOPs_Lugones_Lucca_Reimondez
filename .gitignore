@@ -166,3 +166,7 @@ CLAUDE.md
 .claude/*:Zone.Identifier
 .vscode/
 .claude/
+
+# La notebook del TP, el CSV completo y los resultados de la carrera de hiperparámetros no se versionan:
+# el pipeline no los usa y pesan unos 23 MB. Si alguien los quiere tener local, que queden acá sin subirse.
+notebooks/TP_FINAL_OAA/

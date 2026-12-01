@@ -1,0 +1,59 @@
+"""Tests de la lectura del lote y de la clave de Valkey (batch/metaflow/lote.py).
+
+No necesitan MinIO, Valkey ni Metaflow. Desde la raíz del repo:
+
+    python -m pytest tests/test_batch_lote.py -v
+"""
+# pylint: disable=missing-function-docstring,wrong-import-position
+import hashlib
+import sys
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+RAIZ = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(RAIZ / "src"))
+sys.path.insert(0, str(RAIZ / "batch" / "metaflow"))
+
+from lote import clave_de_fila, leer_lote, tipos_de_lectura  # noqa: E402
+from readmission import config  # noqa: E402
+from readmission.preprocess import columnas_entrada  # noqa: E402
+
+
+@pytest.fixture(name="feat")
+def fixture_feat():
+    return config.cargar("features")
+
+
+def test_las_categoricas_se_leen_como_texto(feat):
+    tipos = tipos_de_lectura(feat, columnas_entrada(feat))
+    assert all(tipo is str for tipo in tipos.values())
+    assert "age" in tipos and "number_inpatient_disc" in tipos
+    assert not set(tipos) & set(feat["numericas"])
+
+
+def test_una_categoria_con_aspecto_de_numero_sigue_siendo_texto(tmp_path, feat):
+    """Un lote sin ninguna «3 o mas» deja la columna con solo «0» y «1»: pandas la leería como entero."""
+    ruta = tmp_path / "lote.csv"
+    pd.DataFrame({"time_in_hospital": [3, 5], "number_inpatient_disc": ["0", "1"]}).to_csv(ruta, index=False)
+
+    lote = leer_lote(ruta, feat, ["time_in_hospital", "number_inpatient_disc"])
+
+    assert list(lote["number_inpatient_disc"]) == ["0", "1"]
+    assert lote["time_in_hospital"].dtype.kind == "i"
+    assert pd.read_csv(ruta)["number_inpatient_disc"].dtype.kind == "i"  # lo que pasaba sin el tipo
+
+
+def test_la_clave_es_el_sha256_de_los_valores():
+    esperado = hashlib.sha256("5 49 [30-40) 0".encode()).hexdigest()
+    assert clave_de_fila([5, 49, "[30-40)", "0"]) == esperado
+
+
+def test_la_clave_redondea_solo_los_decimales():
+    assert clave_de_fila([1.23456, 7]) == clave_de_fila([1.23, 7])
+    assert clave_de_fila([1.23456, 7]) != clave_de_fila([1.23456, 8])
+
+
+def test_la_clave_es_la_misma_para_el_texto_y_el_entero():
+    assert clave_de_fila(["7", "0"]) == clave_de_fila([7, 0])

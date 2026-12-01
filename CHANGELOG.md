@@ -14,6 +14,10 @@ Qué cambió entre una entrega y la siguiente. Cada línea indica el pull reques
   recorrido completo contra un MLflow local.
 - Sección «Entrenar el modelo» del README, con el entorno local y los comandos de la búsqueda.
 
+- Predicción por lotes (`batch/`): flujo de Metaflow que predice con el champion y guarda en Valkey, `exportar_champion.py` y
+  una notebook que consulta las predicciones. Usa el MinIO y el Valkey del stack, con la base 1 de Valkey.
+- Tests de la lectura del lote y de la clave de Valkey (`tests/test_batch_lote.py`).
+
 #### Cambiado
 
 - **La búsqueda ya no pisa al champion** (#17). Antes dejaba siempre el modelo nuevo como `champion`, y una corrida corta

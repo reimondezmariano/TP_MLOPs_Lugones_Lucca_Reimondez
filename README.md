@@ -195,6 +195,20 @@ opciones están en [docs/experimento_hiperparametros.md](docs/experimento_hiperp
 
 Las pruebas de la búsqueda se corren con `python -m pytest tests/test_hyperparam_search.py -v`.
 
+## Predicción por lotes
+
+Un flujo de Metaflow predice con el `champion` los 30.180 encuentros del conjunto de prueba y guarda las predicciones en Valkey
+(base 1), con el hash de la entrada como clave; una notebook las consulta. Con el stack levantado y un champion en MLflow:
+
+```bash
+pip install -r batch/requirements.txt        # con Python 3.12
+python batch/exportar_champion.py --subir
+cd batch && python ./metaflow/batch_processing.py run
+```
+
+Las variables de entorno y el detalle están en [batch/README.md](batch/README.md) y [docs/prediccion_por_lotes.md](docs/prediccion_por_lotes.md).
+Los tests de la lectura del lote se corren con `python -m pytest tests/test_batch_lote.py -v`.
+
 ## Usar el frontend
 
 El frontend en Streamlit está en `localhost:8501`. Arma un formulario con las 18 variables a partir de `data.json`, manda el paciente a la API y muestra la probabilidad de reingreso, la clase y el umbral de decisión.
@@ -252,6 +266,7 @@ airflow/secrets/            variables.yaml y connections.yaml
 configs/                    configuración de los datos, las variables y el modelo
 src/readmission/            paquete con el preprocesador y la regla basal
 experiments/                búsqueda de hiperparámetros
+batch/                      predicción por lotes (Metaflow, MinIO y Valkey)
 dockerfiles/                imágenes de Airflow, MLflow, Postgres y FastAPI (la API está en dockerfiles/fastapi/app.py)
 frontend/                   app de Streamlit
 tests/                      tests del paquete y de la API

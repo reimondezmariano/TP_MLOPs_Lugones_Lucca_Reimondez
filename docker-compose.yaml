@@ -220,6 +220,7 @@ services:
       - AWS_ENDPOINT_URL_S3=http://s3:9000
       - MLFLOW_TRACKING_URI=http://mlflow:5000
       - DATA_INFO_PATH=s3://data/data_info/data.json
+      - API_KEY=${API_KEY:?Falta API_KEY en el .env}
     command: >
       uvicorn app:app 
       --host 0.0.0.0
@@ -251,6 +252,7 @@ services:
       - AWS_SECRET_ACCESS_KEY=${MINIO_SECRET_ACCESS_KEY:?Falta MINIO_SECRET_ACCESS_KEY en el .env}
       - AWS_ENDPOINT_URL_S3=http://s3:9000
       - API_URL=http://fastapi:8800
+      - API_KEY=${API_KEY:?Falta API_KEY en el .env}
       - DATA_INFO_PATH=s3://data/data_info/data.json
       # 0: consulta la API. Con MODO_SIMULADO=1 en el .env responde con la regla basal sin llamar a la API.
       - MODO_SIMULADO=${MODO_SIMULADO:-0}

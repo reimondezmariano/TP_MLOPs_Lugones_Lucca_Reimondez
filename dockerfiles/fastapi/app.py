@@ -9,11 +9,14 @@ Sirve el modelo registrado en MLflow como `reingreso_diabetes_rf_prod` con el al
 - El umbral de decisión se lee de la etiqueta `umbral` de la versión cargada.
 - Si MLflow no responde, la API sigue arriba y /predict devuelve 503 con el motivo.
   Cada minuto vuelve a consultar el alias, así toma un champion nuevo sin reiniciar.
+- /predict pide una llave en el encabezado X-API-Key, la que define API_KEY en el .env.
+  GET / queda abierto para el chequeo de salud del contenedor.
 """
 
 import json
 import logging
 import os
+import secrets
 import time
 from contextlib import asynccontextmanager
 from typing import Literal
@@ -26,7 +29,8 @@ os.environ.setdefault("MLFLOW_HTTP_REQUEST_TIMEOUT", "10")
 import boto3  # noqa: E402
 import mlflow  # noqa: E402
 import pandas as pd  # noqa: E402
-from fastapi import FastAPI, HTTPException  # noqa: E402
+from fastapi import Depends, FastAPI, HTTPException, Security  # noqa: E402
+from fastapi.security import APIKeyHeader  # noqa: E402
 from mlflow import MlflowClient  # noqa: E402
 from pydantic import BaseModel, ConfigDict, Field, create_model  # noqa: E402
 
@@ -216,9 +220,34 @@ def actualizar_champion() -> None:
         log.warning("No se pudo cargar %s@%s desde MLflow: %s", NOMBRE_MODELO, ALIAS, error)
 
 
+ENCABEZADO_LLAVE = APIKeyHeader(name="X-API-Key", auto_error=False,
+                                description="Llave de acceso a /predict, definida en API_KEY del .env")
+
+
+def verificar_llave(llave: str | None = Security(ENCABEZADO_LLAVE)) -> None:
+    """Rechaza el pedido si la llave del encabezado X-API-Key no coincide con API_KEY.
+
+    La llave se lee en cada pedido para que los tests puedan cambiarla. Sin API_KEY
+    definida no se pide llave: sirve para correr la API fuera de Docker, porque el
+    compose exige que esté en el .env.
+
+    Raises:
+        HTTPException: 401 si falta la llave o no es válida.
+    """
+    esperada = os.getenv("API_KEY", "")
+    if not esperada:
+        return
+    # compare_digest tarda lo mismo acierte o no, así no se puede adivinar la llave por el tiempo.
+    if llave is None or not secrets.compare_digest(llave, esperada):
+        raise HTTPException(status_code=401, headers={"WWW-Authenticate": "API-Key"}, detail=(
+            "Falta la llave de acceso o no es válida. Mandala en el encabezado X-API-Key."))
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     """Intenta cargar el modelo al arrancar. Si falla, la API arranca igual."""
+    if not os.getenv("API_KEY"):
+        log.warning("API_KEY no está definida: /predict no pide llave.")
     actualizar_champion()
     yield
 
@@ -243,8 +272,9 @@ def estado() -> EstadoServicio:
     )
 
 
-@app.post("/predict", response_model=Prediccion,
-          responses={503: {"description": "No hay un modelo disponible en MLflow"}})
+@app.post("/predict", response_model=Prediccion, dependencies=[Depends(verificar_llave)],
+          responses={401: {"description": "Falta la llave de acceso o no es válida"},
+                     503: {"description": "No hay un modelo disponible en MLflow"}})
 def predecir(paciente: Paciente) -> Prediccion:
     """Predice el reingreso temprano de un paciente.
 

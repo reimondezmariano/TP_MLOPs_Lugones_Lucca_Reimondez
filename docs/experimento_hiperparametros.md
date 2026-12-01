@@ -53,7 +53,7 @@ de fold (umbral)   (artefacto PNG)
 
 ## Cómo correrlo
 
-Con el entorno de `requirements-experimentos.txt` (versiones de la cátedra, Python 3.13) y el stack levantado
+Con el entorno de `requirements-experimentos.txt` (versiones de la cátedra, Python 3.12 o 3.13) y el stack levantado
 (`docker compose --profile all up`), con las variables del `.env` exportadas en la terminal:
 
 ```bash

@@ -1,5 +1,5 @@
 # Todo lo necesario para correr los scripts de experiments/ (búsqueda de hiperparámetros, comparación de modelos y
-# reentrenamiento champion/challenger) y las pruebas de tests/. Versiones del uv.lock de la cátedra (rama example_implementation, Python 3.13).
+# reentrenamiento champion/challenger) y las pruebas de tests/. Versiones del uv.lock de la cátedra (rama example_implementation, Python 3.13); también se probaron con Python 3.12.
 numpy==2.5.3
 pandas==3.0.6
 scikit-learn==1.9.1

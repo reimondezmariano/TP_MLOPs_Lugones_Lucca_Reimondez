@@ -184,6 +184,30 @@ def test_si_el_test_no_se_puede_leer_el_modelo_se_registra_pero_no_pisa_al_champ
     assert cliente.get_model_version(PROD, "2").tags["promovido"] == "False"
 
 
+def test_con_challenger_el_modelo_nuevo_no_decide_quien_es_el_champion(entorno):
+    """Con --challenger, si ya hay champion el modelo nuevo queda con el alias challenger y el champion no se toca."""
+    cliente = correr(entorno, "--challenger")  # registro vacío: no hay a quién desafiar, queda como champion
+    assert version_champion(cliente) == "1"
+    assert "challenger" not in cliente.get_registered_model(PROD).aliases
+
+    cliente = correr(entorno, "--challenger")  # ahora sí: v2 es el challenger y el champion sigue siendo v1
+    assert version_champion(cliente) == "1"
+    assert str(cliente.get_model_version_by_alias(PROD, "challenger").version) == "2"
+    assert "retrain_model" in cliente.get_model_version(PROD, "2").tags["motivo_promocion"]
+
+    cliente = correr(entorno, "--challenger", "--submuestreo", "0.5")  # el alias se mueve a la última versión
+    assert str(cliente.get_model_version_by_alias(PROD, "challenger").version) == "3"
+    assert version_champion(cliente) == "1"
+
+
+def test_promover_y_challenger_se_contradicen(capsys):
+    """Pedir las dos cosas a la vez es un error de uso."""
+    with pytest.raises(SystemExit) as salida:
+        hs.leer_argumentos(["--promover", "--challenger"])
+    assert salida.value.code == 2
+    assert "se contradicen" in capsys.readouterr().err
+
+
 # ---------- la regla basal contra los datos reales (solo si están en la carpeta del proyecto) ----------
 
 def test_regla_basal_da_lo_mismo_que_la_notebook():

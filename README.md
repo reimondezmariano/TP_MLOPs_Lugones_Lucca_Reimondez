@@ -209,6 +209,25 @@ cd batch && python ./metaflow/batch_processing.py run
 Las variables de entorno y el detalle están en [batch/README.md](batch/README.md) y [docs/prediccion_por_lotes.md](docs/prediccion_por_lotes.md).
 Los tests de la lectura del lote se corren con `python -m pytest tests/test_batch_lote.py -v`.
 
+## Reentrenar el modelo
+
+El reentrenamiento es el DAG `retrain_model` de Airflow, con cinco tareas encadenadas:
+
+```
+verify_data >> train_the_challenger_model >> train_the_logistic_regression >> compare_champion_challenger >> promote_if_wins
+```
+
+1. `verify_data` comprueba que el train y el test del ETL existen en MinIO y traen las columnas del modelo.
+2. `train_the_challenger_model` corre la búsqueda de hiperparámetros con `--challenger`: deja el Random Forest nuevo con el alias `challenger`.
+3. `train_the_logistic_regression` entrena la regresión logística y la deja con el alias `challenger_logistica`.
+4. `compare_champion_challenger` mide en el mismo test al champion, a los challengers y a la regla basal, y devuelve la decisión sin cambiar ningún alias.
+5. `promote_if_wins` aplica esa decisión: el mejor challenger pasa a `champion` solo si supera al champion vigente y a la regla basal; en un empate se mantiene el champion.
+
+Necesita el ETL ya corrido y un champion en el registro. El `docker-compose.yaml` monta `experiments/`, `src/` y `configs/` dentro de los
+contenedores de Airflow (solo lectura) y la variable `ruta_experimentos` indica dónde. La lógica de las etapas está en
+`experiments/retrain_challenger.py`, que también se corre a mano. Más detalle en [docs/reentrenamiento_challenger.md](docs/reentrenamiento_challenger.md).
+Las pruebas: `python -m pytest tests/test_retrain_challenger.py -v`.
+
 ## Usar el frontend
 
 El frontend en Streamlit está en `localhost:8501`. Arma un formulario con las 18 variables a partir de `data.json`, manda el paciente a la API y muestra la probabilidad de reingreso, la clase y el umbral de decisión.
@@ -302,11 +321,11 @@ Airflow crea estos entornos con `uv`. El `docker-compose.yaml` define `UV_CACHE_
 ## Estructura del repositorio
 
 ```
-airflow/dags/               DAGs: check_virtualenv y etl_diabetes
+airflow/dags/               DAGs: check_virtualenv, etl_diabetes y retrain_model
 airflow/secrets/            variables.yaml y connections.yaml
 configs/                    configuración de los datos, las variables y el modelo
 src/readmission/            paquete con el preprocesador y la regla basal
-experiments/                búsqueda de hiperparámetros
+experiments/                búsqueda de hiperparámetros y reentrenamiento
 batch/                      predicción por lotes (Metaflow, MinIO y Valkey)
 dockerfiles/                imágenes de Airflow, MLflow, Postgres y FastAPI (la API está en dockerfiles/fastapi/app.py)
 frontend/                   app de Streamlit

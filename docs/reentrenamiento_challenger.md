@@ -86,14 +86,15 @@ quedó cada cosa.
 Para que corra en el stack del grupo hace falta, y hay que confirmarlo con quien arma la infraestructura:
 
 - Las carpetas `experiments/`, `src/` y `configs/` del proyecto montadas en los contenedores de Airflow, en solo lectura, en
-  `/opt/airflow/proyecto/` (volúmenes de `x-airflow-common` en el `docker-compose.yaml`). Están fuera de `dags/`, así que el
+  `/opt/proyecto/` (volúmenes de `x-airflow-common` en el `docker-compose.yaml`), fuera de `/opt/airflow/`, que `airflow-init` recorre
+  con `chown -R` y falla en carpetas de solo lectura. Están fuera de `dags/`, así que el
   procesador de DAG no intenta importar los scripts.
-- Nada en la imagen: las versiones de la lista `REQUIREMENTS` del DAG se instalan en el virtualenv de cada tarea. La primera vez
-  tarda un par de minutos más, por las librerías.
+- Nada en la imagen: las versiones de la lista `REQUIREMENTS` del DAG se instalan en el virtualenv de cada tarea. Los virtualenvs se guardan en
+  `/tmp/venv_cache` (`venv_cache_path`, como en `check_virtualenv`): solo la primera corrida tarda más; las siguientes los reusan.
 - `AIRFLOW_UID=50000` en el `.env` del stack, el valor de la cátedra. Con 501 (el usuario de la Mac) las tareas con virtualenv
   fallan: `uv` no puede crear su caché en `/tmp/.cache/uv`. Pasa también con los DAG de la cátedra.
 - Las variables del grupo en `airflow/secrets/variables.yaml` (`processed_data_path`, `model_name`, `mlflow_experiment_name` y
-  `mlflow_tracking_uri`) y una más, `ruta_experimentos: "/opt/airflow/proyecto/experiments"`, con la carpeta de los scripts. `retrain_intentos` es opcional (por defecto
+  `mlflow_tracking_uri`) y una más, `ruta_experimentos: "/opt/proyecto/experiments"`, con la carpeta de los scripts. `retrain_intentos` es opcional (por defecto
   30). Las credenciales de MinIO ya están en el entorno de los contenedores.
 - Correr antes el DAG de ETL para que los datos sean nuevos. No hace falta un champion previo: si no hay, el modelo entrenado
   queda como champion.

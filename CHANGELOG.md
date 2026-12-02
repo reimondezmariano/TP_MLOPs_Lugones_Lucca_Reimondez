@@ -53,3 +53,26 @@ Qué cambió entre una entrega y la siguiente. Cada línea indica el pull reques
   simulada con la regla basal queda disponible con `MODO_SIMULADO=1`.
 - La docstring del DAG `etl_diabetes` ya no nombra la notebook que salió del repositorio (#20).
 - El README indica que los datos salen de UCI y no de un CSV del repositorio, y suma Streamlit al diagrama.
+
+### API e infraestructura (Mariano)
+
+#### Agregado
+
+- Contrato de la API en `docs/contrato_api.md` (#14): las 18 variables de entrada con sus categorías y rangos, la salida y los
+  errores, con un ejemplo de cada uno.
+- API de predicción en `dockerfiles/fastapi/app.py` (#15): `GET /` con el estado y la versión del modelo, y `POST /predict` con
+  la probabilidad, la clase, el umbral y la versión. Valida la entrada con Pydantic a partir de `data.json`, carga el champion
+  desde MLflow con el umbral de su etiqueta y, si MLflow no responde, devuelve 503 con el motivo en lugar de un 500. Cada
+  minuto revisa el alias, así toma un champion nuevo sin reiniciar.
+- Llave de acceso a `POST /predict` en el encabezado `X-API-Key`, con el valor de `API_KEY` del `.env` (#24). Sin llave o con
+  una incorrecta devuelve 401. El frontend la manda en cada pedido.
+- Tests de la API con un modelo falso, sin Docker ni MLflow (#22, #24, #26): respuestas 200, 401, 422 y 503, orden de las
+  columnas, redondeo de la probabilidad y documentación en `/docs`. `requirements-tests.txt` reúne lo necesario para correrlos.
+- Sección «Usar la API» del README.
+
+#### Cambiado
+
+- La imagen de la API se construye desde la raíz del repositorio para incluir el paquete `readmission` y `configs/` (#15), y usa
+  Python 3.12 con las mismas versiones de scikit-learn, MLflow, numpy y pandas que el entrenamiento (#23).
+- El README reemplaza `uv sync`, que no funcionaba sin `pyproject.toml`, por un entorno con `uv venv --python 3.12`, y la
+  estructura del repositorio muestra solo las carpetas que existen (#23).

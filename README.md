@@ -223,6 +223,47 @@ Con esos valores el modelo da una probabilidad de 7%, por debajo del umbral. Si 
 
 ![Resultado de dos predicciones](docs/img/frontend_prediccion.png)
 
+## Usar la API
+
+La API está en `localhost:8800` y su documentación interactiva en `localhost:8800/docs`. El detalle de cada campo, sus categorías y rangos está en [docs/contrato_api.md](docs/contrato_api.md).
+
+| Método | Ruta | Qué hace | Llave |
+|---|---|---|---|
+| `GET` | `/` | Estado del servicio y versión del modelo cargado | No |
+| `POST` | `/predict` | Probabilidad de reingreso, clase y umbral de un paciente | Sí |
+
+`POST /predict` pide la llave de acceso en el encabezado `X-API-Key`. Es el valor de `API_KEY` en el `.env`:
+
+```bash
+grep "^API_KEY" .env
+```
+
+En `/docs`, la llave se carga una sola vez con el botón **Authorize**. Desde la terminal, con el paciente de ejemplo del contrato guardado en `paciente.json`:
+
+```bash
+curl -X POST http://localhost:8800/predict \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: <valor de API_KEY>" \
+  -d @paciente.json
+```
+
+Respuesta:
+
+```json
+{"probabilidad": 0.1834, "clase": 1, "umbral": 0.14, "version_modelo": "reingreso_diabetes_rf_prod v3"}
+```
+
+`clase` es 1 si la probabilidad es mayor o igual que el umbral, que la API lee de la etiqueta `umbral` de la versión del champion. Cuando el reentrenamiento promueve otro modelo, la API lo toma sola en menos de un minuto, sin reiniciarla.
+
+| Código | Cuándo |
+|---|---|
+| `200` | Predicción correcta |
+| `401` | Falta la llave o no es válida |
+| `422` | Falta un campo, sobra uno, un número está fuera de rango o una categoría no existe. La respuesta indica cuál |
+| `503` | No hay modelo con el alias `champion` en MLflow, o MLflow no responde. La API sigue levantada y lo explica en el mensaje |
+
+Los tests de la API no necesitan Docker ni MLflow: `python -m pytest tests/test_api.py tests/test_api_llave.py -v`.
+
 ## Configuración
 
 ### Variables y conexiones de Airflow

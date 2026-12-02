@@ -13,12 +13,13 @@ El champion tiene que entrenarse con los datos que deja el DAG de ETL: uno entre
 Qué necesita el stack del grupo para que corra:
 
 1. **Código accesible desde Airflow.** Las carpetas `experiments/`, `src/` y `configs/` del proyecto se montan en los contenedores
-   de Airflow, en solo lectura, en `/opt/airflow/proyecto/` (volúmenes de `x-airflow-common` en el `docker-compose.yaml`). Están
+   de Airflow, en solo lectura, en `/opt/proyecto/` (volúmenes de `x-airflow-common` en el `docker-compose.yaml`; fuera de `/opt/airflow/`, que
+   `airflow-init` recorre con `chown -R`). Están
    fuera de `dags/`, así que el procesador de DAG no intenta importar los scripts. La ruta de `experiments/` va en la variable
    `ruta_experimentos`.
 2. **Dependencias:** no hace falta tocar la imagen de Airflow. Cada tarea instala en su virtualenv las versiones de la lista
-   `REQUIREMENTS`, que son las del entorno con que se guardó el modelo (la imagen trae scikit-learn 1.6.1, pandas 2.1.4 y
-   numpy 1.26.4, con las que el modelo guardado no se puede cargar).
+   `REQUIREMENTS`, que son las del entorno con que se guardó el modelo (la imagen trae pandas 2.1.4 y numpy 1.26.4, con las
+   que el modelo guardado no se puede cargar; scikit-learn y MLflow de la imagen ya coinciden, pero así el DAG no depende de ella).
 3. **`AIRFLOW_UID=50000` en el `.env` del stack** (el valor de la cátedra). Con `AIRFLOW_UID=501` (el usuario de la Mac) las
    tareas con virtualenv fallan porque `uv` no puede crear su caché en `/tmp/.cache/uv`, que pertenece al usuario `airflow`
    (50000). Pasa también con los DAG de la cátedra.
@@ -26,7 +27,7 @@ Qué necesita el stack del grupo para que corra:
    (`processed_data_path`, la carpeta que contiene `train.parquet` y `test.parquet`; `model_name`; `mlflow_experiment_name` y
    `mlflow_tracking_uri`) y necesita una más:
 
-       ruta_experimentos: "/opt/airflow/proyecto/experiments"
+       ruta_experimentos: "/opt/proyecto/experiments"
 
    En el stack del grupo `model_name` ya es el nombre del modelo que se sirve (`reingreso_diabetes_rf_prod`, con los alias
    `champion` y `challenger`), que es el que carga la API. El DAG le quita el sufijo `_prod` para armar el modelo de
@@ -72,8 +73,10 @@ Ejecutar antes el DAG de ETL, para que el conjunto de datos sea nuevo.
 """
 
 # Versiones del entorno OAAI (las del lock de la cátedra): el modelo guardado en el registro se serializó con ellas y el
-# entorno de la imagen de Airflow trae otras (scikit-learn 1.6.1, pandas 2.1.4, numpy 1.26.4). Como en los DAG de la cátedra,
+# entorno de la imagen de Airflow trae otras (pandas 2.1.4, numpy 1.26.4). Como en los DAG de la cátedra,
 # cada tarea arma su propio virtualenv, con Python 3.12 y sin usar los paquetes del sistema.
+VENV_CACHE = "/tmp/venv_cache"  # como en check_virtualenv: el virtualenv se crea una vez y las corridas siguientes lo reusan
+
 REQUIREMENTS = [
     "scikit-learn==1.9.1",
     "mlflow==3.16.1",
@@ -92,10 +95,8 @@ REQUIREMENTS = [
 default_args = {
     "owner": "Carlos Lugones",
     "depends_on_past": False,
-    "schedule_interval": None,
     "retries": 1,
     "retry_delay": datetime.timedelta(minutes=2),
-    "dagrun_timeout": datetime.timedelta(minutes=60),
 }
 
 
@@ -108,6 +109,8 @@ PYTHON = "3.12"  # la misma versión con que se entrena fuera de Airflow y con q
     doc_md=markdown_text,
     tags=["Re-Train", "Readmision Diabetes"],
     default_args=default_args,
+    schedule=None,
+    dagrun_timeout=datetime.timedelta(minutes=60),
     catchup=False,
 )
 def retrain_model():
@@ -121,6 +124,7 @@ def retrain_model():
         task_id="verify_data",
         requirements=REQUIREMENTS,
         python_version=PYTHON,
+        venv_cache_path=VENV_CACHE,
         system_site_packages=False,
     )
     def verify_data(carpeta_scripts, train, tracking_uri, nombre_modelo, experimento):
@@ -145,6 +149,7 @@ def retrain_model():
         task_id="train_the_challenger_model",
         requirements=REQUIREMENTS,
         python_version=PYTHON,
+        venv_cache_path=VENV_CACHE,
         system_site_packages=False,
     )
     def train_the_challenger_model(carpeta_scripts, train, tracking_uri, nombre_modelo, experimento, intentos):
@@ -170,6 +175,7 @@ def retrain_model():
         task_id="train_the_logistic_regression",
         requirements=REQUIREMENTS,
         python_version=PYTHON,
+        venv_cache_path=VENV_CACHE,
         system_site_packages=False,
     )
     def train_the_logistic_regression(carpeta_scripts, train, tracking_uri, nombre_modelo, experimento):
@@ -194,6 +200,7 @@ def retrain_model():
         task_id="compare_champion_challenger",
         requirements=REQUIREMENTS,
         python_version=PYTHON,
+        venv_cache_path=VENV_CACHE,
         system_site_packages=False,
     )
     def compare_champion_challenger(carpeta_scripts, train, tracking_uri, nombre_modelo, experimento):
@@ -218,6 +225,7 @@ def retrain_model():
         task_id="promote_if_wins",
         requirements=REQUIREMENTS,
         python_version=PYTHON,
+        venv_cache_path=VENV_CACHE,
         system_site_packages=False,
     )
     def promote_if_wins(carpeta_scripts, train, tracking_uri, nombre_modelo, experimento, decision):

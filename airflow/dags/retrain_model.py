@@ -111,6 +111,7 @@ PYTHON = "3.12"  # la misma versión con que se entrena fuera de Airflow y con q
     default_args=default_args,
     schedule=None,
     dagrun_timeout=datetime.timedelta(minutes=60),
+    max_active_runs=1,  # un solo reentrenamiento a la vez: dos corridas juntas se pisarían los alias champion y challenger
     catchup=False,
 )
 def retrain_model():

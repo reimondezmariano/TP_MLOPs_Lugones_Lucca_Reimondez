@@ -343,4 +343,4 @@ notebook_example/           notebook de ejemplo del repositorio base
 
 ## Estado
 
-Esta es la versión de la entrega parcial. El detalle de lo hecho, lo que falta y cómo seguimos está en [docs/avance.md](docs/avance.md).
+Esta es la versión de la entrega final del 13/12/2026. Lo que cambió desde la entrega parcial del 22/11 está en [CHANGELOG.md](CHANGELOG.md). El documento de aquella entrega, con lo hecho hasta entonces y las decisiones tomadas, está en [docs/avance.md](docs/avance.md).

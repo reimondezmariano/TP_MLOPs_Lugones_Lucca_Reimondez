@@ -142,7 +142,7 @@ El DAG `check_virtualenv` comprueba que todo esté bien configurado antes de cor
 El DAG `etl_diabetes` prepara los datos que usan el entrenamiento, la API y el frontend.
 
 1. En Airflow (`localhost:8080`), activar `etl_diabetes` y ejecutarlo con **Trigger**.
-2. Esperar a que las cinco tareas terminen en verde. La primera corrida tarda unos 20 minutos, casi todo en la descarga desde UCI.
+2. Esperar a que las cinco tareas terminen en verde. Tarda alrededor de un minuto; puede demorar más si la descarga desde UCI está lenta.
 
 Qué deja en MinIO:
 

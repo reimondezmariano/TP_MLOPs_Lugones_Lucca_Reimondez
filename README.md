@@ -219,7 +219,7 @@ Así se ve el formulario, con los valores que toma por defecto de `data.json`:
 
 ![Formulario del frontend](docs/img/frontend_formulario.png)
 
-Con esos valores el modelo da una probabilidad de 7%, por debajo del umbral. Si se cambia solo "Internaciones en el año previo" a "3 o mas", la variable que usa la regla basal, la probabilidad sube a 19% y el paciente pasa a "Reingreso probable":
+Con esos valores, y el modelo que deja la búsqueda completa de "Entrenar el modelo", la probabilidad es de 7%, por debajo del umbral. Si se cambia solo "Internaciones en el año previo" a "3 o mas", la variable que usa la regla basal, la probabilidad sube a 16% y el paciente pasa a "Reingreso probable":
 
 ![Resultado de dos predicciones](docs/img/frontend_prediccion.png)
 

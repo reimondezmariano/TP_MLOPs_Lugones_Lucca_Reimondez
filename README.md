@@ -201,7 +201,8 @@ Un flujo de Metaflow predice con el `champion` los 30.180 encuentros del conjunt
 (base 1), con el hash de la entrada como clave; una notebook las consulta. Con el stack levantado y un champion en MLflow:
 
 ```bash
-pip install -r batch/requirements.txt        # con Python 3.12
+uv venv --python 3.12 .venv-batch && source .venv-batch/bin/activate
+uv pip install -r batch/requirements.txt
 python batch/exportar_champion.py --subir
 cd batch && python ./metaflow/batch_processing.py run
 ```

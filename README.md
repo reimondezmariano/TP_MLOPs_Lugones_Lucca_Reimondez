@@ -142,7 +142,7 @@ El DAG `check_virtualenv` comprueba que todo esté bien configurado antes de cor
 El DAG `etl_diabetes` prepara los datos que usan el entrenamiento, la API y el frontend.
 
 1. En Airflow (`localhost:8080`), activar `etl_diabetes` y ejecutarlo con **Trigger**.
-2. Esperar a que las cinco tareas terminen en verde. La primera corrida tarda unos 20 minutos, casi todo en la descarga desde UCI.
+2. Esperar a que las cinco tareas terminen en verde. Tarda alrededor de un minuto; puede demorar más si la descarga desde UCI está lenta.
 
 Qué deja en MinIO:
 
@@ -239,7 +239,7 @@ Así se ve el formulario, con los valores que toma por defecto de `data.json`:
 
 ![Formulario del frontend](docs/img/frontend_formulario.png)
 
-Con esos valores el modelo da una probabilidad de 7%, por debajo del umbral. Si se cambia solo "Internaciones en el año previo" a "3 o mas", la variable que usa la regla basal, la probabilidad sube a 19% y el paciente pasa a "Reingreso probable":
+Con esos valores, y el modelo que deja la búsqueda completa de "Entrenar el modelo", la probabilidad es de 7%, por debajo del umbral. Si se cambia solo "Internaciones en el año previo" a "3 o mas", la variable que usa la regla basal, la probabilidad sube a 16% y el paciente pasa a "Reingreso probable":
 
 ![Resultado de dos predicciones](docs/img/frontend_prediccion.png)
 

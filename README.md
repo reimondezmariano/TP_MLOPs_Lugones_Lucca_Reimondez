@@ -22,12 +22,14 @@ flowchart LR
 
     subgraph Airflow
         ETL[DAG etl_diabetes]
+        RET[DAG retrain_model]
     end
 
     subgraph MinIO
         RAW[(s3://data/raw)]
         PROC[(s3://data/processed)]
         INFO[(s3://data/data_info/data.json)]
+        BATCH[(s3://batch)]
     end
 
     subgraph MLflow
@@ -44,6 +46,12 @@ flowchart LR
     INFO --> API
     INFO --> WEB[Frontend<br/>Streamlit]
     WEB --> API
+    PROC --> RET
+    RET -->|compara y promueve| REG
+    REG -->|exportar_champion.py| BATCH
+    PROC --> BATCH
+    BATCH --> MF[Flujo de Metaflow<br/>predicción por lotes]
+    MF --> VK[(Valkey<br/>base 1)]
 ```
 
 1. **Airflow** orquesta el procesamiento. El DAG `etl_diabetes` descarga los datos de UCI, los limpia, arma las variables finales, separa train y test agrupando por paciente y guarda todo en MinIO.

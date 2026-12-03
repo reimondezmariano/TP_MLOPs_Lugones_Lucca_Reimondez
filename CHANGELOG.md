@@ -17,9 +17,19 @@ Qué cambió entre una entrega y la siguiente. Cada línea indica el pull reques
 - Predicción por lotes (`batch/`): flujo de Metaflow que predice con el champion y guarda en Valkey, `exportar_champion.py` y
   una notebook que consulta las predicciones. Usa el MinIO y el Valkey del stack, con la base 1 de Valkey.
 - Tests de la lectura del lote y de la clave de Valkey (`tests/test_batch_lote.py`).
+- DAG `retrain_model` con cinco tareas (verificar los datos, entrenar el Random Forest challenger, entrenar la regresión
+  logística, comparar y promover), cada una en un entorno virtual de Python 3.12.
+- `experiments/retrain_challenger.py`: las etapas `verificar`, `entrenar`, `comparar`, `promover`, `evaluar` y `semillas`. El
+  mejor challenger pasa a `champion` solo si supera al champion vigente y a la regla basal; en un empate se mantiene el champion.
+- Opción `--challenger` en `experiments/hyperparam_search.py`: deja el modelo nuevo con el alias `challenger` sin decidir quién es
+  el champion.
+- Tests de las etapas del reentrenamiento y de `--challenger`, y la guía `docs/reentrenamiento_challenger.md`.
+- Sección «Reentrenar el modelo» del README.
 
 #### Cambiado
 
+- `docker-compose.yaml` monta `experiments/`, `src/` y `configs/` en los contenedores de Airflow, y `variables.yaml` suma
+  `ruta_experimentos`, para que el DAG de reentrenamiento encuentre el código.
 - **La búsqueda ya no pisa al champion** (#17). Antes dejaba siempre el modelo nuevo como `champion`, y una corrida corta
   (`--intentos 3 --submuestreo 0.3`) reemplazaba al champion bueno por uno entrenado con menos datos. Ahora el modelo nuevo se
   registra siempre, pero solo recibe el alias si no había champion o si lo supera en el test (nunca con `--submuestreo`). Cada

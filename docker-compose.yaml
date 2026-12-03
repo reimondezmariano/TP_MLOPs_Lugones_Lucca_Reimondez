@@ -57,6 +57,10 @@ x-airflow-common: &airflow-common
     - ${AIRFLOW_PROJ_DIR:-./airflow}/config:/opt/airflow/config
     - ${AIRFLOW_PROJ_DIR:-./airflow}/plugins:/opt/airflow/plugins
     - ${AIRFLOW_PROJ_DIR:-./airflow}/secrets:/opt/secrets
+    # Los scripts, el paquete y la configuración del modelo, para que el DAG retrain_model los use (solo lectura).
+    - ./experiments:/opt/proyecto/experiments:ro
+    - ./src:/opt/proyecto/src:ro
+    - ./configs:/opt/proyecto/configs:ro
   networks:
     - frontend
     - backend

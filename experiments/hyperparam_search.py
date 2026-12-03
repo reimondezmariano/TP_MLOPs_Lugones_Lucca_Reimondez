@@ -15,7 +15,8 @@ Qué hace:
     5. Mide el modelo en el test (solo se informa; no participa en la elección) y lo registra en `<nombre>_prod`
        con el umbral de decisión como tag y la curva de calibración como artefacto. Le pone el alias `champion`
        solo si no había champion o si lo supera en el ROC-AUC del test (nunca con --submuestreo, salvo --promover);
-       si no, la versión queda registrada y el champion vigente no cambia.
+       si no, la versión queda registrada y el champion vigente no cambia. Con --challenger no decide: deja la
+       versión con el alias `challenger` y la compara el DAG `retrain_model` (si no hay champion, queda como champion).
 
 Configuración por defecto: espacio de búsqueda de M5 de la notebook, 300 árboles, todo el train y 5 folds
 agrupados por paciente. Las evaluaciones con Optuna (TPE, semilla 42) son 30 y no las 60 del TP, para acortar el tiempo:
@@ -264,8 +265,8 @@ def curva_calibracion(y: np.ndarray, probas: np.ndarray, ruta: Path) -> None:
 
 
 def promover_a_prod(cliente: MlflowClient, nombre_prod: str, modelo_uri: str, run_id: str, tags: dict,  # pylint: disable=too-many-arguments,too-many-positional-arguments
-                    con_alias: bool = True) -> str:
-    """Registra una versión en el modelo `_prod` y, si `con_alias`, le pone el alias `champion`, como hace la cátedra.
+                    con_alias: bool = True, alias: str = "champion") -> str:
+    """Registra una versión en el modelo `_prod` y, si `con_alias`, le pone un alias (`champion`, como hace la cátedra).
 
     Args:
         cliente: cliente de MLflow.
@@ -273,7 +274,8 @@ def promover_a_prod(cliente: MlflowClient, nombre_prod: str, modelo_uri: str, ru
         modelo_uri: dirección `models:/m-...` del modelo ya registrado como `_dev`.
         run_id: run que produjo el modelo.
         tags: etiquetas de la versión (hiperparámetros y métricas), como texto.
-        con_alias: si es False la versión queda registrada pero el champion vigente no cambia.
+        con_alias: si es False la versión queda registrada sin alias y el champion vigente no cambia.
+        alias: alias que recibe la versión: `champion` o, para que la compare el DAG de reentrenamiento, `challenger`.
 
     Returns:
         Número de la versión creada.
@@ -284,7 +286,7 @@ def promover_a_prod(cliente: MlflowClient, nombre_prod: str, modelo_uri: str, ru
         pass  # ya existía: solo se agrega una versión nueva
     version = cliente.create_model_version(name=nombre_prod, source=modelo_uri, run_id=run_id, tags=tags)
     if con_alias:
-        cliente.set_registered_model_alias(nombre_prod, "champion", version.version)
+        cliente.set_registered_model_alias(nombre_prod, alias, version.version)
     return version.version
 
 
@@ -365,7 +367,13 @@ def leer_argumentos(argv=None) -> argparse.Namespace:
     ap.add_argument("--promover", action="store_true",
                     help="deja el modelo nuevo como champion aunque no supere al vigente; sin esta opción solo "
                          "reemplaza al champion si lo supera en el test (y nunca con --submuestreo)")
+    ap.add_argument("--challenger", action="store_true",
+                    help="no decide quién es el champion: si ya hay uno, deja el modelo nuevo con el alias "
+                         "`challenger` para que lo compare el DAG retrain_model (si no hay champion, queda como "
+                         "champion)")
     args = ap.parse_args(argv)
+    if args.promover and args.challenger:
+        ap.error("--promover y --challenger se contradicen: uno fuerza el champion y el otro lo deja para el DAG")
     if args.intentos < 1:
         ap.error("--intentos tiene que ser al menos 1")
     if not 0 < args.submuestreo <= 1:
@@ -510,16 +518,19 @@ def medir_en_test(modelo: Pipeline, ruta_test: str, feat: dict, objetivo: str, u
     return metricas
 
 
-def resultado_del_registro(promover: bool) -> str:
-    """Frase para el log: si la versión registrada quedó como champion o el champion no cambió.
+def resultado_del_registro(promover: bool, como_challenger: bool) -> str:
+    """Frase para el log: qué alias recibió la versión registrada.
 
     Args:
         promover: True si quedó como champion.
+        como_challenger: True si quedó como challenger.
 
     Returns:
         Texto breve con el alias o con la aclaración de que el champion no cambió.
     """
-    return "con alias champion" if promover else "registrado SIN cambiar el champion"
+    if promover:
+        return "con alias champion"
+    return "con alias challenger" if como_challenger else "registrado SIN cambiar el champion"
 
 
 def registrar_modelo(modelo: Pipeline, entradas: pd.DataFrame, estudio: optuna.Study, args: argparse.Namespace,  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
@@ -546,16 +557,23 @@ def registrar_modelo(modelo: Pipeline, entradas: pd.DataFrame, estudio: optuna.S
                                     registered_model_name=f"{args.nombre_modelo}_dev")
     metricas_test = metricas_test or {}
     cliente, nombre_prod = MlflowClient(), f"{args.nombre_modelo}_prod"
-    promover, motivo = decidir_promocion(tags_del_champion(cliente, nombre_prod), metricas_test.get("test_roc_auc"),
-                                         args.submuestreo, args.promover)
+    tags_champion = tags_del_champion(cliente, nombre_prod)
+    como_challenger = args.challenger and tags_champion is not None
+    if como_challenger:
+        promover, motivo = False, "queda como challenger: lo compara el DAG retrain_model con el champion vigente"
+    else:
+        promover, motivo = decidir_promocion(tags_champion, metricas_test.get("test_roc_auc"), args.submuestreo,
+                                             args.promover)
     tags = {k: str(v) for k, v in {**modelo[-1].get_params(), "model": "RandomForestClassifier",
                                    "umbral": round(umbral, 4), "best_train_auc": round(estudio.best_value, 4),
                                    "submuestreo": args.submuestreo, "test_evaluado": bool(metricas_test),
                                    "promovido": promover, "motivo_promocion": motivo,
                                    **{k: round(v, 4) for k, v in metricas_test.items()}}.items()}
-    version = promover_a_prod(cliente, nombre_prod, info.model_uri, info.run_id, tags, con_alias=promover)
+    version = promover_a_prod(cliente, nombre_prod, info.model_uri, info.run_id, tags,
+                              con_alias=promover or como_challenger,
+                              alias="challenger" if como_challenger else "champion")
     mlflow.set_tags({"promovido": str(promover), "motivo_promocion": motivo, "test_evaluado": str(bool(metricas_test))})
-    return f"modelo {nombre_prod} v{version} {resultado_del_registro(promover)} | {motivo}"
+    return f"modelo {nombre_prod} v{version} {resultado_del_registro(promover, como_challenger)} | {motivo}"
 
 
 def main(argv=None) -> None:  # pylint: disable=too-many-locals

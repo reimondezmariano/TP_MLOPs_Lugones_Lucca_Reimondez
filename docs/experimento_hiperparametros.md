@@ -78,6 +78,7 @@ python experiments/hyperparam_search.py --tracking-uri sqlite:///mlflow_local.db
 | `--intentos` | 30 | Cantidad de evaluaciones de la búsqueda con Optuna. |
 | `--submuestreo` | 1 | Fracción de los pacientes del train que se usa, entre 0 y 1. Con 1 se usa todo el train. |
 | `--promover` | apagado | Deja el modelo nuevo como `champion` aunque no supere al vigente. |
+| `--challenger` | apagado | No decide quién es el champion: si ya hay uno, deja el modelo nuevo con el alias `challenger` para que lo compare el DAG `retrain_model`. Si no hay champion, queda como champion. No se combina con `--promover`. |
 | `--experimento` | `reingreso_diabetes` | Nombre del experimento. |
 | `--nombre-modelo` | `reingreso_diabetes_rf` | Prefijo en el registro: se crean `<nombre>_dev` y `<nombre>_prod`. |
 
@@ -88,6 +89,10 @@ Cada versión guarda en sus etiquetas `promovido` y `motivo_promocion`, y el log
 script lo informa como error y la versión queda con `test_evaluado=False` (no reemplaza a un champion existente). Así una corrida
 corta no reemplaza sin querer al champion que sirve la API. La primera corrida, con el registro vacío, sigue dejando el champion
 como antes.
+
+Con `--challenger` el script no decide: registra el modelo nuevo con el alias `challenger` y deja la comparación contra el champion
+al DAG `retrain_model` (tareas `compare_champion_challenger` y `promote_if_wins`). Es lo que corre la tarea
+`train_the_challenger_model`; el detalle está en [docs/reentrenamiento_challenger.md](reentrenamiento_challenger.md).
 
 **Corrida corta.** Para probar el flujo completo sin esperar los 4 minutos, o en una máquina con pocos núcleos:
 

@@ -332,7 +332,6 @@ dockerfiles/                imágenes de Airflow, MLflow, Postgres y FastAPI (la
 frontend/                   app de Streamlit
 tests/                      tests del paquete y de la API
 docs/                       avance, contrato de la API y guía del experimento
-notebook_example/           notebook de ejemplo del repositorio base
 ```
 
 ## Sistemas en los que se probó

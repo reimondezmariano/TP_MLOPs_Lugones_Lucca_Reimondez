@@ -330,9 +330,8 @@ experiments/                búsqueda de hiperparámetros y reentrenamiento
 batch/                      predicción por lotes (Metaflow, MinIO y Valkey)
 dockerfiles/                imágenes de Airflow, MLflow, Postgres y FastAPI (la API está en dockerfiles/fastapi/app.py)
 frontend/                   app de Streamlit
-tests/                      tests del paquete y de la API
-docs/                       avance, contrato de la API y guía del experimento
-notebook_example/           notebook de ejemplo del repositorio base
+tests/                      tests del paquete, la API, los lotes, la búsqueda y el reentrenamiento, y la verificación de los datos
+docs/                       avance de la parcial, contrato de la API, guías del experimento, los lotes y el reentrenamiento, y capturas
 ```
 
 ## Sistemas en los que se probó

@@ -28,6 +28,7 @@ Qué cambió entre una entrega y la siguiente. Cada línea indica el pull reques
 
 #### Cambiado
 
+- El DAG `retrain_model` suma `max_active_runs=1`: no corren dos reentrenamientos a la vez, y una segunda corrida espera en cola.
 - `docker-compose.yaml` monta `experiments/`, `src/` y `configs/` en los contenedores de Airflow, y `variables.yaml` suma
   `ruta_experimentos`, para que el DAG de reentrenamiento encuentre el código.
 - **La búsqueda ya no pisa al champion** (#17). Antes dejaba siempre el modelo nuevo como `champion`, y una corrida corta

@@ -59,6 +59,8 @@ flowchart LR
 3. **MLflow** registra el experimento de búsqueda de hiperparámetros y guarda el mejor pipeline en el registro de modelos con el alias `champion`.
 4. **FastAPI** sirve el modelo `champion` y valida cada pedido según `data.json`, así el entrenamiento y el servicio usan exactamente las mismas columnas.
 5. **Streamlit** ofrece un formulario para cargar un paciente, armado también a partir de `data.json`, que consulta la API y muestra la probabilidad de reingreso y la clase.
+6. **El reentrenamiento** es el DAG `retrain_model` de Airflow. Entrena dos challengers, un Random Forest nuevo y una regresión logística, los compara en el mismo test con el champion y con la regla basal, y cambia el alias `champion` solo si alguno los supera. La API toma el modelo nuevo sin reiniciar.
+7. **La predicción por lotes** sube el champion y los encuentros a predecir al bucket `batch` de MinIO con `exportar_champion.py`. Un flujo de Metaflow los predice todos y guarda cada resultado en Valkey, en la base 1, con el hash de la entrada como clave.
 
 ## Requisitos
 

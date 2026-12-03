@@ -1,5 +1,7 @@
 # Avance para la entrega parcial
 
+> Documento de la entrega parcial. Lo que cambió después está en [CHANGELOG.md](../CHANGELOG.md).
+
 Entrega parcial del 22/11/2026. Este documento resume lo hecho hasta ahora, lo que falta y cómo seguimos hasta la entrega final del 13/12/2026.
 
 ## Resumen

@@ -21,8 +21,8 @@ Con el stack del proyecto levantado (para que MLflow tenga el champion, ver «En
 Python 3.12:
 
 ```bash
-python3.12 -m venv .venv-batch && source .venv-batch/bin/activate
-pip install -r batch/requirements.txt
+uv venv --python 3.12 .venv-batch && source .venv-batch/bin/activate
+uv pip install -r batch/requirements.txt
 export AWS_ACCESS_KEY_ID=minio AWS_SECRET_ACCESS_KEY=minio123 MLFLOW_S3_ENDPOINT_URL=http://localhost:9000
 python batch/exportar_champion.py --subir          # genera batch/salida/ y la sube al bucket `batch`
 cd batch && python ./metaflow/batch_processing.py run

@@ -22,14 +22,12 @@ flowchart LR
 
     subgraph Airflow
         ETL[DAG etl_diabetes]
-        RET[DAG retrain_model]
     end
 
     subgraph MinIO
         RAW[(s3://data/raw)]
         PROC[(s3://data/processed)]
         INFO[(s3://data/data_info/data.json)]
-        BATCH[(s3://batch)]
     end
 
     subgraph MLflow
@@ -41,15 +39,14 @@ flowchart LR
     ETL --> PROC
     ETL --> INFO
     PROC --> EXP
+    PROC --> RET[Airflow<br/>DAG retrain_model]
     EXP --> REG
+    RET -->|compara y promueve| REG
     REG --> API[API REST<br/>FastAPI]
     INFO --> API
     INFO --> WEB[Frontend<br/>Streamlit]
     WEB --> API
-    PROC --> RET
-    RET -->|compara y promueve| REG
-    REG -->|exportar_champion.py| BATCH
-    PROC --> BATCH
+    REG -->|exportar_champion.py| BATCH[(MinIO<br/>s3://batch)]
     BATCH --> MF[Flujo de Metaflow<br/>predicción por lotes]
     MF --> VK[(Valkey<br/>base 1)]
 ```

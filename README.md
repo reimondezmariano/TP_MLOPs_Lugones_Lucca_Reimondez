@@ -345,7 +345,7 @@ docs/                       avance de la parcial, contrato de la API, guías del
 ## Sistemas en los que se probó
 
 - Ubuntu en WSL2 (Windows), Docker Desktop.
-- macOS.
+- macOS 26.6.2 en Apple Silicon (arm64), Docker Desktop 4.93.0 (Engine 29.8.1), con 15 CPU y 7,7 GB asignados a Docker. Probado desde un clon limpio y con las imágenes construidas desde cero.
 
 
 ## Estado

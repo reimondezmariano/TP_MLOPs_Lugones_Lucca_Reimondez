@@ -106,6 +106,7 @@ flowchart LR
    | MLflow | http://localhost:5001 | | |
    | MinIO | http://localhost:9001 | `minio` | `minio123` |
    | API | http://localhost:8800/docs | | |
+   | Frontend | http://localhost:8501 | | |
 
    Las credenciales están en el archivo `.env`.
 

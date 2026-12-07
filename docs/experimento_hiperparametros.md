@@ -79,6 +79,7 @@ python experiments/hyperparam_search.py --tracking-uri sqlite:///mlflow_local.db
 | `--submuestreo` | 1 | Fracción de los pacientes del train que se usa, entre 0 y 1. Con 1 se usa todo el train. |
 | `--promover` | apagado | Deja el modelo nuevo como `champion` aunque no supere al vigente. |
 | `--challenger` | apagado | No decide quién es el champion: si ya hay uno, deja el modelo nuevo con el alias `challenger` para que lo compare el DAG `retrain_model`. Si no hay champion, queda como champion. No se combina con `--promover`. |
+| `--n-jobs` | -1 | Núcleos que usa el Random Forest; -1 son todos los de la máquina. El DAG `retrain_model` pasa todos menos dos, para que Airflow siga mandando sus latidos (dentro de Docker los núcleos los comparten todos los contenedores). |
 | `--experimento` | `reingreso_diabetes` | Nombre del experimento. |
 | `--nombre-modelo` | `reingreso_diabetes_rf` | Prefijo en el registro: se crean `<nombre>_dev` y `<nombre>_prod`. |
 

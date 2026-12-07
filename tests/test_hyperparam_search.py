@@ -92,7 +92,8 @@ def test_submuestreo_es_reproducible_y_con_uno_no_cambia_nada():
 
 # ---------- argumentos ----------
 
-@pytest.mark.parametrize("argumentos", [["--intentos", "0"], ["--submuestreo", "0"], ["--submuestreo", "1.5"]])
+@pytest.mark.parametrize("argumentos", [["--intentos", "0"], ["--submuestreo", "0"], ["--submuestreo", "1.5"],
+                                        ["--n-jobs", "0"], ["--n-jobs", "-2"]])
 def test_argumentos_invalidos_se_rechazan(argumentos, capsys):
     """Los valores fuera de rango terminan el programa con el código 2 y un mensaje claro."""
     with pytest.raises(SystemExit) as salida:
@@ -106,6 +107,29 @@ def test_argumentos_por_defecto():
     args = hs.leer_argumentos([])
     assert (args.intentos, args.submuestreo, args.promover) == (hs.N_INTENTOS, 1.0, False)
     assert hs.leer_argumentos(["--promover"]).promover is True
+
+
+def test_n_jobs_por_defecto_usa_todos_los_nucleos_y_se_puede_limitar():
+    """Sin opciones el Random Forest usa todos los núcleos (-1); --n-jobs fija un tope."""
+    assert hs.leer_argumentos([]).n_jobs == -1
+    assert hs.leer_argumentos(["--n-jobs", "3"]).n_jobs == 3
+
+
+def test_evaluar_pasa_n_jobs_al_random_forest(monkeypatch):
+    """El tope de núcleos llega al RandomForestClassifier, que es lo que reparte la CPU."""
+    usados = []
+    original = hs.RandomForestClassifier
+
+    def espia(*args, **kwargs):
+        usados.append(kwargs["n_jobs"])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(hs, "RandomForestClassifier", espia)
+    rng = np.random.default_rng(0)
+    fold = {"z_tr": rng.random((40, 3)), "ytr": np.tile([0, 1], 20), "z_va": rng.random((10, 3)),
+            "yva": np.tile([0, 1], 5), "idx_va": np.arange(10)}
+    hs.evaluar({"max_features": 0.5, "min_samples_leaf": 1, "max_depth": 3}, [fold], 5, 42, n_jobs=2)
+    assert usados == [2]
 
 
 # ---------- el recorrido completo contra MLflow (SQLite en una carpeta temporal) ----------

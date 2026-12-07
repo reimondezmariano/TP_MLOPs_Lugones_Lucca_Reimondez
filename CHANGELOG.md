@@ -29,6 +29,7 @@ Qué cambió entre una entrega y la siguiente. Cada línea indica el pull reques
 #### Cambiado
 
 - El DAG `retrain_model` suma `max_active_runs=1`: no corren dos reentrenamientos a la vez, y una segunda corrida espera en cola.
+- `hyperparam_search.py` suma `--n-jobs` (por defecto -1, todos los núcleos) y el DAG `retrain_model` lo usa con todos los núcleos menos dos: dentro de Docker el Random Forest se llevaba toda la CPU y Airflow cortaba la tarea por "Too many failed heartbeats".
 - `docker-compose.yaml` monta `experiments/`, `src/` y `configs/` en los contenedores de Airflow, y `variables.yaml` suma
   `ruta_experimentos`, para que el DAG de reentrenamiento encuentre el código.
 - **La búsqueda ya no pisa al champion** (#17). Antes dejaba siempre el modelo nuevo como `champion`, y una corrida corta

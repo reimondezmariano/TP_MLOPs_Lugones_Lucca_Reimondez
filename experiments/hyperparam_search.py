@@ -220,7 +220,8 @@ def preparar_folds(train: pd.DataFrame, objetivo: str, feat: dict, semilla: int,
     return folds
 
 
-def evaluar(params: dict, folds: list, n_arboles: int, semilla: int) -> tuple[np.ndarray, np.ndarray]:
+def evaluar(params: dict, folds: list, n_arboles: int, semilla: int,
+            n_jobs: int = -1) -> tuple[np.ndarray, np.ndarray]:
     """Evalúa una combinación de hiperparámetros con validación cruzada.
 
     Args:
@@ -228,6 +229,7 @@ def evaluar(params: dict, folds: list, n_arboles: int, semilla: int) -> tuple[np
         folds: salida de `preparar_folds`.
         n_arboles: cantidad de árboles del Random Forest.
         semilla: semilla del modelo.
+        n_jobs: núcleos que usa el Random Forest (-1: todos los de la máquina).
 
     Returns:
         ROC-AUC de cada fold y probabilidades fuera de fold, en el orden de las filas del train.
@@ -235,7 +237,7 @@ def evaluar(params: dict, folds: list, n_arboles: int, semilla: int) -> tuple[np
     n = sum(len(f["yva"]) for f in folds)
     oof, aucs = np.zeros(n), []
     for f in folds:
-        modelo = RandomForestClassifier(n_estimators=n_arboles, n_jobs=-1, random_state=semilla, **params)
+        modelo = RandomForestClassifier(n_estimators=n_arboles, n_jobs=n_jobs, random_state=semilla, **params)
         modelo.fit(f["z_tr"], f["ytr"])
         pv = modelo.predict_proba(f["z_va"])[:, 1]
         oof[f["idx_va"]] = pv
@@ -371,9 +373,14 @@ def leer_argumentos(argv=None) -> argparse.Namespace:
                     help="no decide quién es el champion: si ya hay uno, deja el modelo nuevo con el alias "
                          "`challenger` para que lo compare el DAG retrain_model (si no hay champion, queda como "
                          "champion)")
+    ap.add_argument("--n-jobs", type=int, default=-1,
+                    help="núcleos que usa el Random Forest (por defecto -1: todos los de la máquina). Dentro de Docker "
+                         "los núcleos los comparten todos los contenedores: el DAG deja libres dos para Airflow")
     args = ap.parse_args(argv)
     if args.promover and args.challenger:
         ap.error("--promover y --challenger se contradicen: uno fuerza el champion y el otro lo deja para el DAG")
+    if args.n_jobs == 0 or args.n_jobs < -1:
+        ap.error("--n-jobs tiene que ser -1 (todos los núcleos) o un número de núcleos desde 1")
     if args.intentos < 1:
         ap.error("--intentos tiene que ser al menos 1")
     if not 0 < args.submuestreo <= 1:
@@ -402,8 +409,8 @@ def cargar_train(ruta: str, submuestreo: float, objetivo: str, semilla: int) -> 
     return train
 
 
-def buscar_hiperparametros(folds: list, id_experimento: str, n_intentos: int, n_arboles: int,
-                           semilla: int) -> tuple[optuna.Study, dict]:
+def buscar_hiperparametros(folds: list, id_experimento: str, n_intentos: int, n_arboles: int,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+                           semilla: int, n_jobs: int = -1) -> tuple[optuna.Study, dict]:
     """Corre la búsqueda con Optuna; cada intento queda como run anidado del run activo de MLflow.
 
     Args:
@@ -412,6 +419,7 @@ def buscar_hiperparametros(folds: list, id_experimento: str, n_intentos: int, n_
         n_intentos: cantidad de evaluaciones.
         n_arboles: árboles del Random Forest.
         semilla: semilla del muestreador de Optuna y de los modelos.
+        n_jobs: núcleos que usa el Random Forest (-1: todos los de la máquina).
 
     Returns:
         El estudio terminado y un diccionario con el mejor `auc`, su `desvio` y las probabilidades fuera de fold
@@ -432,7 +440,7 @@ def buscar_hiperparametros(folds: list, id_experimento: str, n_intentos: int, n_
         params = sugerir(trial)
         with mlflow.start_run(experiment_id=id_experimento, run_name=f"Trial: {trial.number}", nested=True):
             t0 = time.perf_counter()
-            aucs, oof = evaluar(params, folds, n_arboles, semilla)
+            aucs, oof = evaluar(params, folds, n_arboles, semilla, n_jobs)
             mlflow.log_params(params)
             mlflow.log_metrics({"auc_media": aucs.mean(), "auc_desvio": aucs.std(ddof=1),
                                 "segundos": time.perf_counter() - t0})
@@ -466,7 +474,7 @@ def registrar_metricas_cv(estudio: optuna.Study, mejor: dict, y: np.ndarray, umb
 
 
 def reentrenar(feat: dict, semilla: int, entradas: pd.DataFrame, y: np.ndarray, n_arboles: int,  # pylint: disable=too-many-arguments,too-many-positional-arguments
-               params: dict) -> Pipeline:
+               params: dict, n_jobs: int = -1) -> Pipeline:
     """Reentrena con todo el train la mejor combinación y devuelve el pipeline completo.
 
     El Pipeline junta preprocesador y modelo: quien sirva el modelo recibe las 18 variables (más `patient_nbr`, que el
@@ -479,13 +487,14 @@ def reentrenar(feat: dict, semilla: int, entradas: pd.DataFrame, y: np.ndarray, 
         y: reingreso real de cada fila.
         n_arboles: árboles del Random Forest.
         params: mejor combinación de hiperparámetros.
+        n_jobs: núcleos que usa el Random Forest (-1: todos los de la máquina).
 
     Returns:
         Pipeline ajustado con el preprocesador y el Random Forest.
     """
     prep = construir_preprocesador(feat, semilla)
     matriz = prep.fit_transform(entradas, y)
-    rf = RandomForestClassifier(n_estimators=n_arboles, n_jobs=-1, random_state=semilla, **params).fit(matriz, y)
+    rf = RandomForestClassifier(n_estimators=n_arboles, n_jobs=n_jobs, random_state=semilla, **params).fit(matriz, y)
     return Pipeline([("prep", prep), ("rf", rf)])
 
 
@@ -607,13 +616,15 @@ def main(argv=None) -> None:  # pylint: disable=too-many-locals
     nombre_padre = "best_hyperparam_" + datetime.datetime.today().strftime("%Y/%m/%d-%H:%M:%S")
     with mlflow.start_run(experiment_id=id_experimento, run_name=nombre_padre) as padre:
         mlflow.log_params({"n_intentos": args.intentos, "n_arboles": n_arboles, "submuestreo": args.submuestreo,
-                           "n_folds": N_FOLDS, "semilla": semilla, "filas_train": len(train), "umbral": umbral})
+                           "n_folds": N_FOLDS, "semilla": semilla, "filas_train": len(train), "umbral": umbral,
+                           "n_jobs": args.n_jobs})
         mlflow.set_tags({"project": "Readmision Diabetes", "optimizer_engine": "optuna",
                          "model_family": "sklearn", "feature_set_version": 1})
 
-        estudio, mejor = buscar_hiperparametros(folds, id_experimento, args.intentos, n_arboles, semilla)
+        estudio, mejor = buscar_hiperparametros(folds, id_experimento, args.intentos, n_arboles, semilla,
+                                              args.n_jobs)
         registrar_metricas_cv(estudio, mejor, y, umbral)
-        modelo = reentrenar(feat, semilla, entradas, y, n_arboles, estudio.best_params)
+        modelo = reentrenar(feat, semilla, entradas, y, n_arboles, estudio.best_params, args.n_jobs)
         metricas_test = medir_en_test(modelo, ruta_test, feat, objetivo, umbral)
         resultado = registrar_modelo(modelo, entradas, estudio, args, umbral, metricas_test)
         log.info("%s | AUC fuera de fold %.4f | run %s", resultado, estudio.best_value, padre.info.run_id)

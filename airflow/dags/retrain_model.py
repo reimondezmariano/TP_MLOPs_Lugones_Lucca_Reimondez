@@ -155,10 +155,15 @@ def retrain_model():
     )
     def train_the_challenger_model(carpeta_scripts, train, tracking_uri, nombre_modelo, experimento, intentos):
         """Busca los hiperparámetros del Random Forest y registra el mejor modelo como challenger."""
+        import os
         import sys
 
         sys.path.insert(0, carpeta_scripts)
         import hyperparam_search
+
+        # Todos los núcleos menos dos: dentro de Docker los comparten todos los contenedores y, si el Random Forest se
+        # los lleva a todos, Airflow no puede mandar sus latidos y corta la tarea ("Too many failed heartbeats").
+        nucleos = str(max(1, (os.cpu_count() or 1) - 2))
 
         try:
             hyperparam_search.main([
@@ -167,6 +172,7 @@ def retrain_model():
                 "--nombre-modelo", nombre_modelo,
                 "--experimento", experimento,
                 "--intentos", intentos,
+                "--n-jobs", nucleos,
                 "--challenger",
             ])
         except SystemExit as error:  # el script corta con SystemExit y un mensaje claro si un argumento es inválido

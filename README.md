@@ -106,6 +106,7 @@ flowchart LR
    | MLflow | http://localhost:5001 | | |
    | MinIO | http://localhost:9001 | `minio` | `minio123` |
    | API | http://localhost:8800/docs | | |
+   | Frontend | http://localhost:8501 | | |
 
    Las credenciales están en el archivo `.env`.
 
@@ -246,7 +247,7 @@ Así se ve el formulario, con los valores que toma por defecto de `data.json`:
 
 ![Formulario del frontend](docs/img/frontend_formulario.png)
 
-Con esos valores, y el modelo que deja la búsqueda completa de "Entrenar el modelo", la probabilidad es de 7%, por debajo del umbral. Si se cambia solo "Internaciones en el año previo" a "3 o mas", la variable que usa la regla basal, la probabilidad sube a 16% y el paciente pasa a "Reingreso probable":
+Con esos valores, y el modelo que deja la búsqueda completa de "Entrenar el modelo", la probabilidad es de 7%, por debajo del umbral. Si se cambia solo "Internaciones en el año previo" a "3 o mas", la variable que usa la regla basal, la probabilidad sube a 16% y el paciente pasa a "Reingreso probable". Los porcentajes exactos dependen del champion vigente: con el modelo que promovió el reentrenamiento en nuestra prueba, el segundo caso dio 17%, con la misma clasificación.
 
 ![Resultado de dos predicciones](docs/img/frontend_prediccion.png)
 
@@ -344,7 +345,7 @@ docs/                       avance de la parcial, contrato de la API, guías del
 ## Sistemas en los que se probó
 
 - Ubuntu en WSL2 (Windows), Docker Desktop.
-- macOS.
+- macOS 26.6.2 en Apple Silicon (arm64), Docker Desktop 4.93.0 (Engine 29.8.1), con 15 CPU y 7,7 GB asignados a Docker. Probado desde un clon limpio y con las imágenes construidas desde cero.
 
 
 ## Estado

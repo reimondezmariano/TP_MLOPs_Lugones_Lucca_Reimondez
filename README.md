@@ -237,6 +237,8 @@ contenedores de Airflow (solo lectura) y la variable `ruta_experimentos` indica 
 `experiments/retrain_challenger.py`, que también se corre a mano. Más detalle en [docs/reentrenamiento_challenger.md](docs/reentrenamiento_challenger.md).
 Las pruebas: `python -m pytest tests/test_retrain_challenger.py -v`.
 
+Si se dispara una segunda corrida mientras la primera está en curso, queda en cola (`max_active_runs=1`) y, cuando arranca, reentrena con los mismos datos. Queda como mejora pendiente una tarea al comienzo del DAG que corte la ejecución si no hay datos nuevos desde el último entrenamiento, para no entrenar dos veces lo mismo.
+
 ## Usar el frontend
 
 El frontend en Streamlit está en `localhost:8501`. Arma un formulario con las 18 variables a partir de `data.json`, manda el paciente a la API y muestra la probabilidad de reingreso, la clase y el umbral de decisión.

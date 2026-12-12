@@ -25,6 +25,8 @@ Qué cambió entre una entrega y la siguiente. Cada línea indica el pull reques
   el champion.
 - Tests de las etapas del reentrenamiento y de `--challenger`, y la guía `docs/reentrenamiento_challenger.md`.
 - Sección «Reentrenar el modelo» del README.
+- La búsqueda registra la PR-AUC en cada intento, en el run padre y en el test, como métrica informativa: la elección y la
+  promoción siguen por ROC-AUC (#41).
 
 #### Cambiado
 
@@ -65,6 +67,8 @@ Qué cambió entre una entrega y la siguiente. Cada línea indica el pull reques
   simulada con la regla basal queda disponible con `MODO_SIMULADO=1`.
 - La docstring del DAG `etl_diabetes` ya no nombra la notebook que salió del repositorio (#20).
 - El README indica que los datos salen de UCI y no de un CSV del repositorio, y suma Streamlit al diagrama.
+- El README suma lo que pidió Facundo en la consulta: que las credenciales del `.env` son de desarrollo, el criterio del umbral
+  de decisión, la mejora pendiente del reentrenamiento y la llave `X-API-Key` en el diagrama.
 
 ### API e infraestructura (Mariano)
 

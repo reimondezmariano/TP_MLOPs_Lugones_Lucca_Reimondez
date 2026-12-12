@@ -174,9 +174,9 @@ probabilidad = modelo.predict_proba(X)[:, 1]
   y se usa para las métricas de recall y precisión y como tag del modelo `_prod`.
 - **Versiones:** las de la cátedra: `mlflow==3.16.1`, `awswrangler==3.17.1`, `optuna==5.0.0`,
   `scikit-learn==1.9.1`, `pyarrow<26`.
-- **Este script y `compare_models.py`:** los dos pueden dejar un `champion`. La elección del modelo con la regla del
-  TP la hace `compare_models.py` (ver `docs/comparacion_modelos.md`); este script busca los hiperparámetros del
-  Random Forest.
+- **Este script y la elección del modelo:** la comparación entre algoritmos con la regla del TP de Aprendizaje de Máquina
+  se hizo en ese trabajo y su resultado quedó en `configs/model.yaml` (`elegido: Random Forest`); este script busca los
+  hiperparámetros del Random Forest.
 
 ## Estado
 

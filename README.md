@@ -12,7 +12,7 @@ Un reingreso hospitalario dentro de los 30 días posteriores al alta suele indic
 
 Usamos el dataset *Diabetes 130-US Hospitals (1999-2008)* de UCI, con unas 100.000 internaciones de pacientes diabéticos. El objetivo es predecir si un paciente vuelve a internarse en menos de 30 días.
 
-El modelo viene del trabajo de Aprendizaje de Máquina I: un Random Forest sobre 18 variables, con un umbral de decisión de 0,14 elegido para priorizar la detección de reingresos. En este trabajo lo llevamos a un servicio que se entrena, se registra y se sirve de forma reproducible.
+El modelo viene del trabajo de Aprendizaje de Máquina I: un Random Forest sobre 18 variables, con un umbral de decisión de 0,14: el que maximiza el F1 con predicciones fuera de fold sobre todo el train, nunca con el test. Es bajo porque los reingresos tempranos son solo el 11% de los casos. En este trabajo lo llevamos a un servicio que se entrena, se registra y se sirve de forma reproducible.
 
 ## Qué hace el servicio
 
@@ -45,7 +45,7 @@ flowchart LR
     REG --> API[API REST<br/>FastAPI]
     INFO --> API
     INFO --> WEB[Frontend<br/>Streamlit]
-    WEB --> API
+    WEB -->|X-API-Key| API
     REG -->|exportar_champion.py| BATCH[(MinIO<br/>s3://batch)]
     BATCH --> MF[Flujo de Metaflow<br/>predicción por lotes]
     MF --> VK[(Valkey<br/>base 1)]
@@ -108,7 +108,7 @@ flowchart LR
    | API | http://localhost:8800/docs | | |
    | Frontend | http://localhost:8501 | | |
 
-   Las credenciales están en el archivo `.env`.
+   Las credenciales están en el archivo `.env`. Son de desarrollo, igual que la llave de la API (`API_KEY`), como en el repositorio base de la cátedra: en producción se generan otras y el `.env` no se versiona.
 
 6. Opcional: crear el entorno local para correr los scripts y los tests por fuera de Docker. Usa Python 3.12, la misma versión que Airflow y la API, para que un modelo entrenado afuera de Docker cargue igual adentro.
 
@@ -237,6 +237,8 @@ contenedores de Airflow (solo lectura) y la variable `ruta_experimentos` indica 
 `experiments/retrain_challenger.py`, que también se corre a mano. Más detalle en [docs/reentrenamiento_challenger.md](docs/reentrenamiento_challenger.md).
 Las pruebas: `python -m pytest tests/test_retrain_challenger.py -v`.
 
+Si se dispara una segunda corrida mientras la primera está en curso, queda en cola (`max_active_runs=1`) y, cuando arranca, reentrena con los mismos datos. Queda como mejora pendiente una tarea al comienzo del DAG que corte la ejecución si no hay datos nuevos desde el último entrenamiento, para no entrenar dos veces lo mismo.
+
 ## Usar el frontend
 
 El frontend en Streamlit está en `localhost:8501`. Arma un formulario con las 18 variables a partir de `data.json`, manda el paciente a la API y muestra la probabilidad de reingreso, la clase y el umbral de decisión.
@@ -281,7 +283,7 @@ Respuesta:
 {"probabilidad": 0.1834, "clase": 1, "umbral": 0.14, "version_modelo": "reingreso_diabetes_rf_prod v3"}
 ```
 
-`clase` es 1 si la probabilidad es mayor o igual que el umbral, que la API lee de la etiqueta `umbral` de la versión del champion. Cuando el reentrenamiento promueve otro modelo, la API lo toma sola en menos de un minuto, sin reiniciarla.
+`clase` es 1 si la probabilidad es mayor o igual que el umbral, que la API lee de la etiqueta `umbral` de la versión del champion. Es el que maximiza el F1 fuera de fold para cada modelo, según `configs/model.yaml`: 0,14 para el Random Forest y 0,13 para la regresión logística. Cuando el reentrenamiento promueve otro modelo, la API lo toma sola en menos de un minuto, sin reiniciarla.
 
 | Código | Cuándo |
 |---|---|

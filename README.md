@@ -12,7 +12,7 @@ Un reingreso hospitalario dentro de los 30 días posteriores al alta suele indic
 
 Usamos el dataset *Diabetes 130-US Hospitals (1999-2008)* de UCI, con unas 100.000 internaciones de pacientes diabéticos. El objetivo es predecir si un paciente vuelve a internarse en menos de 30 días.
 
-El modelo viene del trabajo de Aprendizaje de Máquina I: un Random Forest sobre 18 variables, con un umbral de decisión de 0,14 elegido para priorizar la detección de reingresos. En este trabajo lo llevamos a un servicio que se entrena, se registra y se sirve de forma reproducible.
+El modelo viene del trabajo de Aprendizaje de Máquina I: un Random Forest sobre 18 variables, con un umbral de decisión de 0,14: el que maximiza el F1 con predicciones fuera de fold sobre todo el train, nunca con el test. Es bajo porque los reingresos tempranos son solo el 11% de los casos. En este trabajo lo llevamos a un servicio que se entrena, se registra y se sirve de forma reproducible.
 
 ## Qué hace el servicio
 
@@ -281,7 +281,7 @@ Respuesta:
 {"probabilidad": 0.1834, "clase": 1, "umbral": 0.14, "version_modelo": "reingreso_diabetes_rf_prod v3"}
 ```
 
-`clase` es 1 si la probabilidad es mayor o igual que el umbral, que la API lee de la etiqueta `umbral` de la versión del champion. Cuando el reentrenamiento promueve otro modelo, la API lo toma sola en menos de un minuto, sin reiniciarla.
+`clase` es 1 si la probabilidad es mayor o igual que el umbral, que la API lee de la etiqueta `umbral` de la versión del champion. Es el que maximiza el F1 fuera de fold para cada modelo, según `configs/model.yaml`: 0,14 para el Random Forest y 0,13 para la regresión logística. Cuando el reentrenamiento promueve otro modelo, la API lo toma sola en menos de un minuto, sin reiniciarla.
 
 | Código | Cuándo |
 |---|---|

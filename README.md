@@ -108,7 +108,7 @@ flowchart LR
    | API | http://localhost:8800/docs | | |
    | Frontend | http://localhost:8501 | | |
 
-   Las credenciales están en el archivo `.env`.
+   Las credenciales están en el archivo `.env`. Son de desarrollo, igual que la llave de la API (`API_KEY`), como en el repositorio base de la cátedra: en producción se generan otras y el `.env` no se versiona.
 
 6. Opcional: crear el entorno local para correr los scripts y los tests por fuera de Docker. Usa Python 3.12, la misma versión que Airflow y la API, para que un modelo entrenado afuera de Docker cargue igual adentro.
 

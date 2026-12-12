@@ -140,11 +140,13 @@ completo levantado): son unos 8 segundos por intento, porque cada uno entrena 5 
 ## Qué deja en MLflow
 
 - **Run padre** `best_hyperparam_<fecha>`: parámetros de la corrida, etiquetas (`project`, `optimizer_engine`,
-  `model_family`, `feature_set_version`), el mejor ROC-AUC (`best_train_auc`), recall y precisión al umbral
-  0,14 fuera de fold, las métricas en el test (`test_roc_auc`, `test_f1_umbral`, …) y el artefacto
+  `model_family`, `feature_set_version`), el mejor ROC-AUC (`best_train_auc`) y su PR-AUC (`best_train_pr_auc`), la PR-AUC fuera
+  de fold (`oof_pr_auc`), recall y precisión al umbral 0,14 fuera de fold, las métricas en el test (`test_roc_auc`,
+  `test_pr_auc`, `test_f1_umbral`, …) y el artefacto
   `calibracion_oof.png`.
 - **Un run anidado por intento** (`Trial: 0`, `Trial: 1`, …): los tres hiperparámetros, `auc_media`,
-  `auc_desvio` y `segundos`.
+  `auc_desvio`, `pr_auc_media`, `pr_auc_desvio` y `segundos`. La PR-AUC (área bajo la curva precisión-recall) solo se
+  informa: la elección de la mejor combinación y la decisión de promover siguen siendo por ROC-AUC.
 - **Modelo `<nombre>_dev`**: un Pipeline con el preprocesador y el Random Forest, reentrenado con todo el train.
 - **Modelo `<nombre>_prod`**: recibe una versión con los hiperparámetros y las métricas como tags (incluido el
   `umbral`) y el alias `champion`. Es el que va a servir la API.

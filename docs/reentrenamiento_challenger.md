@@ -67,8 +67,10 @@ y se mide en el test.
 
 El DAG tiene `max_active_runs=1`: no corren dos reentrenamientos a la vez. Si se dispara una segunda corrida mientras la primera está en
 curso, queda en cola (estado `queued`) y arranca cuando la primera termina. Así no se pisan los alias `champion` y `challenger`. No se
-cancela: un pedido duplicado vuelve a entrenar después. En la clase 7 se habló de cancelar los pedidos duplicados (en el ejemplo de
-forecasting); acá se eligió la cola, que es una línea, y queda como mejora cancelar la segunda corrida.
+cancela: un pedido duplicado vuelve a entrenar después, con los mismos datos y para obtener el mismo resultado. Queda como
+**mejora pendiente** no reentrenar si no hay datos nuevos desde el último entrenamiento: una tarea al comienzo del DAG que corte la
+ejecución en ese caso, que es lo que se habló en la clase 7 sobre no entrenar dos veces lo mismo. Acá se eligió la cola, que es una
+línea y alcanza para que no se pisen los alias.
 
 `airflow/dags/retrain_model.py` orquesta los pasos como **cinco tareas en serie**, con los nombres del DAG de la cátedra
 (`train_the_challenger_model`) más las que separan la verificación, la comparación y la promoción. Cada tarea es un

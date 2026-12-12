@@ -166,6 +166,22 @@ def version_champion(cliente, nombre=PROD) -> str:
     return str(cliente.get_model_version_by_alias(nombre, "champion").version)
 
 
+def test_la_busqueda_registra_la_pr_auc(entorno):
+    """La PR-AUC queda en cada intento, en el run padre y en el test, y es un número válido entre 0 y 1."""
+    cliente = correr(entorno)
+    experimento = cliente.get_experiment_by_name("reingreso_diabetes")
+    corridas = cliente.search_runs([experimento.experiment_id])
+    padre = [c for c in corridas if c.info.run_name.startswith("best_hyperparam_")][0]
+    intentos = [c for c in corridas if c.info.run_name.startswith("Trial:")]
+    assert len(intentos) == 2
+    for clave in ("best_train_pr_auc", "oof_pr_auc", "test_pr_auc"):
+        assert 0 < padre.data.metrics[clave] <= 1
+    for intento in intentos:
+        assert 0 < intento.data.metrics["pr_auc_media"] <= 1
+        assert intento.data.metrics["pr_auc_desvio"] >= 0
+    assert cliente.get_model_version(PROD, "1").tags["test_pr_auc"]
+
+
 def test_el_champion_no_se_pisa_sin_motivo(entorno):
     """Registro vacío, submuestreo, empate y --promover: solo cambia el champion cuando corresponde."""
     # 1) Registro vacío: se promueve y la versión guarda el umbral redondeado.

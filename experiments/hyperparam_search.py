@@ -64,7 +64,7 @@ from mlflow.exceptions import MlflowException
 from mlflow.models import infer_signature
 from sklearn.calibration import calibration_curve
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import f1_score, precision_score, recall_score, roc_auc_score
+from sklearn.metrics import average_precision_score, f1_score, precision_score, recall_score, roc_auc_score
 from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.pipeline import Pipeline
 
@@ -422,8 +422,9 @@ def buscar_hiperparametros(folds: list, id_experimento: str, n_intentos: int, n_
         n_jobs: núcleos que usa el Random Forest (-1: todos los de la máquina).
 
     Returns:
-        El estudio terminado y un diccionario con el mejor `auc`, su `desvio` y las probabilidades fuera de fold
-        (`oof`).
+        El estudio terminado y un diccionario con el mejor `auc`, su `desvio`, el `pr_auc` medio de esa misma
+        combinación y las probabilidades fuera de fold (`oof`). La PR-AUC solo se informa: la elección sigue siendo
+        por ROC-AUC.
     """
     mejor = {"auc": -1.0}
     estudio = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=semilla))
@@ -441,13 +442,16 @@ def buscar_hiperparametros(folds: list, id_experimento: str, n_intentos: int, n_
         with mlflow.start_run(experiment_id=id_experimento, run_name=f"Trial: {trial.number}", nested=True):
             t0 = time.perf_counter()
             aucs, oof = evaluar(params, folds, n_arboles, semilla, n_jobs)
+            pr_aucs = np.array([average_precision_score(f["yva"], oof[f["idx_va"]]) for f in folds])
             mlflow.log_params(params)
             mlflow.log_metrics({"auc_media": aucs.mean(), "auc_desvio": aucs.std(ddof=1),
+                                "pr_auc_media": pr_aucs.mean(), "pr_auc_desvio": pr_aucs.std(ddof=1),
                                 "segundos": time.perf_counter() - t0})
         log.info("intento %d/%d | AUC %.4f ± %.4f | %s", trial.number + 1, n_intentos, aucs.mean(),
                  aucs.std(ddof=1), params)
         if aucs.mean() > mejor["auc"]:
-            mejor.update(auc=float(aucs.mean()), desvio=float(aucs.std(ddof=1)), oof=oof)
+            mejor.update(auc=float(aucs.mean()), desvio=float(aucs.std(ddof=1)), pr_auc=float(pr_aucs.mean()),
+                         oof=oof)
         return float(aucs.mean())
 
     estudio.optimize(objetivo_optuna, n_trials=n_intentos, callbacks=[callback_campeon])
@@ -465,6 +469,7 @@ def registrar_metricas_cv(estudio: optuna.Study, mejor: dict, y: np.ndarray, umb
     """
     mlflow.log_params({f"mejor_{k}": v for k, v in estudio.best_params.items()})
     mlflow.log_metrics({"best_train_auc": estudio.best_value, "mejor_auc_desvio": mejor["desvio"],
+                        "best_train_pr_auc": mejor["pr_auc"], "oof_pr_auc": average_precision_score(y, mejor["oof"]),
                         "oof_recall_umbral": recall_score(y, mejor["oof"] >= umbral),
                         "oof_precision_umbral": precision_score(y, mejor["oof"] >= umbral, zero_division=0)})
     with tempfile.TemporaryDirectory() as tmp:
@@ -516,7 +521,9 @@ def medir_en_test(modelo: Pipeline, ruta_test: str, feat: dict, objetivo: str, u
         test = leer_parquet(ruta_test)
         probas = modelo.predict_proba(test[columnas_entrada(feat)])[:, 1]
         y_test = test[objetivo].to_numpy()
-        metricas = {"test_roc_auc": roc_auc_score(y_test, probas), "test_f1_umbral": f1_score(y_test, probas >= umbral),
+        metricas = {"test_roc_auc": roc_auc_score(y_test, probas),
+                    "test_pr_auc": average_precision_score(y_test, probas),
+                    "test_f1_umbral": f1_score(y_test, probas >= umbral),
                     "test_recall_umbral": recall_score(y_test, probas >= umbral),
                     "test_precision_umbral": precision_score(y_test, probas >= umbral, zero_division=0)}
     except (OSError, KeyError, ValueError) as error:  # sin test no hay comparación, pero el modelo se registra igual

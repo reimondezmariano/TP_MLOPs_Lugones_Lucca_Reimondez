@@ -45,7 +45,7 @@ flowchart LR
     REG --> API[API REST<br/>FastAPI]
     INFO --> API
     INFO --> WEB[Frontend<br/>Streamlit]
-    WEB --> API
+    WEB -->|X-API-Key| API
     REG -->|exportar_champion.py| BATCH[(MinIO<br/>s3://batch)]
     BATCH --> MF[Flujo de Metaflow<br/>predicción por lotes]
     MF --> VK[(Valkey<br/>base 1)]

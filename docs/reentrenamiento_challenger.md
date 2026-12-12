@@ -25,8 +25,7 @@ siempre empata y el champion se mantiene. El modelo cambia cuando cambian los da
 
 ## Cómo correrlo
 
-Requiere un champion en `<nombre>_prod`, que deja `experiments/hyperparam_search.py` o `experiments/compare_models.py
---registrar`.
+Requiere un champion en `<nombre>_prod`, que deja `experiments/hyperparam_search.py`.
 
 ```bash
 python experiments/retrain_challenger.py                    # entrenar y evaluar (comparar y promover)
@@ -47,9 +46,9 @@ los dos modelos con los datos de prueba (decisión D14). **Ningún umbral se eli
 sale de la etiqueta `umbral` de su versión (que viene de `configs/model.yaml`), y se fijó con predicciones fuera de fold del
 train.
 
-La elección del modelo que se sirve la hace otro script, `experiments/compare_models.py`, con el procedimiento del TP de
-Aprendizaje de Máquina (validación cruzada sobre el train y test una sola vez). Son dos usos distintos y con estos datos
-ganan el mismo modelo.
+La elección del algoritmo que se sirve viene del TP de Aprendizaje de Máquina, con su procedimiento (validación cruzada sobre
+el train y test una sola vez), y quedó en `configs/model.yaml` (`elegido: Random Forest`). Son dos usos distintos y con estos
+datos gana el mismo modelo.
 
 La etapa `semillas` repite la comparación con las semillas 42 a 45: la semilla cambia el azar del modelo y del preprocesador
 y se mide en el test.
